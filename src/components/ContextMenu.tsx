@@ -41,6 +41,7 @@ export interface ContextMenuState {
 interface ContextMenuProps {
   menu: ContextMenuState;
   multiSelection: ActiveMultiSelection | null;
+  readOnly?: boolean;
   onClose: () => void;
   onSelectByStyle: (sig: StyleSignature, mode: StyleMatchMode, label: string, detail: string) => void;
   onSelectByEncoding: (
@@ -62,6 +63,7 @@ interface ContextMenuProps {
 export function ContextMenu({
   menu,
   multiSelection,
+  readOnly = false,
   onClose,
   onSelectByStyle,
   onSelectByEncoding,
@@ -159,68 +161,72 @@ export function ContextMenu({
             <Copy className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
             <span className="flex-1 truncate">Copy all matched text</span>
           </button>
-          <div className="grid grid-cols-3 gap-1 px-1.5 py-1">
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onBatchAction({ type: 'bold' });
-                onClose();
-              }}
-              className="flex items-center justify-center gap-1.5 rounded-md border border-zinc-200 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-            >
-              <Bold className="h-3.5 w-3.5" />
-              Bold
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onBatchAction({ type: 'italic' });
-                onClose();
-              }}
-              className="flex items-center justify-center gap-1.5 rounded-md border border-zinc-200 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-            >
-              <Italic className="h-3.5 w-3.5" />
-              Italic
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onBatchAction({ type: 'highlight', value: '#fef08a' });
-                onClose();
-              }}
-              className="flex items-center justify-center gap-1.5 rounded-md border border-zinc-200 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-            >
-              <Highlighter className="h-3.5 w-3.5" />
-              Mark
-            </button>
-          </div>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onBatchAction({ type: 'clear-style' });
-              onClose();
-            }}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-800 transition-colors hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
-          >
-            <Eraser className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
-            <span className="flex-1 truncate">Clear formatting on matches</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onBatchAction({ type: 'delete' });
-              onClose();
-            }}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
-          >
-            <Trash2 className="h-3.5 w-3.5 shrink-0" />
-            <span className="flex-1 truncate">Delete all matched text</span>
-          </button>
+          {!readOnly && (
+            <>
+              <div className="grid grid-cols-3 gap-1 px-1.5 py-1">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onBatchAction({ type: 'bold' });
+                    onClose();
+                  }}
+                  className="flex items-center justify-center gap-1.5 rounded-md border border-zinc-200 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  <Bold className="h-3.5 w-3.5" />
+                  Bold
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onBatchAction({ type: 'italic' });
+                    onClose();
+                  }}
+                  className="flex items-center justify-center gap-1.5 rounded-md border border-zinc-200 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  <Italic className="h-3.5 w-3.5" />
+                  Italic
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onBatchAction({ type: 'highlight', value: '#fef08a' });
+                    onClose();
+                  }}
+                  className="flex items-center justify-center gap-1.5 rounded-md border border-zinc-200 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  <Highlighter className="h-3.5 w-3.5" />
+                  Mark
+                </button>
+              </div>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onBatchAction({ type: 'clear-style' });
+                  onClose();
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-800 transition-colors hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <Eraser className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+                <span className="flex-1 truncate">Clear formatting on matches</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onBatchAction({ type: 'delete' });
+                  onClose();
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
+              >
+                <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="flex-1 truncate">Delete all matched text</span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -477,59 +483,63 @@ export function ContextMenu({
         <span className="flex-1">Copy</span>
         <span className="font-mono text-[11px] text-zinc-400">⌘C</span>
       </button>
-      <button
-        type="button"
-        role="menuitem"
-        disabled={!menu.selectedText}
-        onClick={() => {
-          onCut();
-          onClose();
-        }}
-        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-40 dark:text-zinc-100 dark:hover:bg-zinc-800"
-      >
-        <Scissors className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
-        <span className="flex-1">Cut</span>
-        <span className="font-mono text-[11px] text-zinc-400">⌘X</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          onPaste();
-          onClose();
-        }}
-        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-800 transition-colors hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
-      >
-        <ClipboardPaste className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
-        <span className="flex-1">Paste</span>
-        <span className="font-mono text-[11px] text-zinc-400">⌘V</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          onAddFootnote();
-          onClose();
-        }}
-        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-800 transition-colors hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
-      >
-        <Superscript className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
-        <span className="flex-1">Add footnote…</span>
-        <span className="font-mono text-[11px] text-zinc-400">⌘⇧F</span>
-      </button>
-      {menu.selectedText && (
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            onClearSelectionFormatting();
-            onClose();
-          }}
-          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-800 transition-colors hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
-        >
-          <Eraser className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
-          <span className="flex-1">Clear formatting</span>
-        </button>
+      {!readOnly && (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!menu.selectedText}
+            onClick={() => {
+              onCut();
+              onClose();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-40 dark:text-zinc-100 dark:hover:bg-zinc-800"
+          >
+            <Scissors className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+            <span className="flex-1">Cut</span>
+            <span className="font-mono text-[11px] text-zinc-400">⌘X</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onPaste();
+              onClose();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-800 transition-colors hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
+          >
+            <ClipboardPaste className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+            <span className="flex-1">Paste</span>
+            <span className="font-mono text-[11px] text-zinc-400">⌘V</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onAddFootnote();
+              onClose();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-800 transition-colors hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
+          >
+            <Superscript className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+            <span className="flex-1">Add footnote…</span>
+            <span className="font-mono text-[11px] text-zinc-400">⌘⇧F</span>
+          </button>
+          {menu.selectedText && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onClearSelectionFormatting();
+                onClose();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-800 transition-colors hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
+            >
+              <Eraser className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+              <span className="flex-1">Clear formatting</span>
+            </button>
+          )}
+        </>
       )}
     </div>
   );

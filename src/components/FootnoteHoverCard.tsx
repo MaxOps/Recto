@@ -11,6 +11,7 @@ export interface HoveredFootnoteState {
 
 interface FootnoteHoverCardProps {
   hovered: HoveredFootnoteState;
+  readOnly?: boolean;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
   onJumpToReference: (num: number) => void;
@@ -20,6 +21,7 @@ interface FootnoteHoverCardProps {
 
 export function FootnoteHoverCard({
   hovered,
+  readOnly = false,
   onMouseEnter,
   onMouseLeave,
   onJumpToReference,
@@ -91,24 +93,28 @@ export function FootnoteHoverCard({
           >
             <ArrowDown className="h-3 w-3" />
           </button>
-          <button
-            type="button"
-            onClick={() => onEdit(entry.id)}
-            title="Edit footnote"
-            aria-label="Edit footnote"
-            className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-          >
-            <Pencil className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onRemoveMarker(hovered.markerEl)}
-            title="Remove this citation marker"
-            aria-label="Remove this citation marker"
-            className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
-          >
-            <Trash2 className="h-3 w-3" />
-          </button>
+          {!readOnly && (
+            <>
+              <button
+                type="button"
+                onClick={() => onEdit(entry.id)}
+                title="Edit footnote"
+                aria-label="Edit footnote"
+                className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                <Pencil className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onRemoveMarker(hovered.markerEl)}
+                title="Remove this citation marker"
+                aria-label="Remove this citation marker"
+                className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </>
+          )}
         </div>
       </div>
 

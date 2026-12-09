@@ -39,6 +39,7 @@ const HIGHLIGHT_SWATCHES = [
 
 interface MultiSelectionBarProps {
   selection: ActiveMultiSelection;
+  readOnly?: boolean;
   onAction: (action: BatchFormatAction) => void;
   onCopyAll: () => void;
   onNavigate: (delta: number) => void;
@@ -47,6 +48,7 @@ interface MultiSelectionBarProps {
 
 export function MultiSelectionBar({
   selection,
+  readOnly = false,
   onAction,
   onCopyAll,
   onNavigate,
@@ -122,6 +124,7 @@ export function MultiSelectionBar({
         </div>
 
         {/* Inline batch formatting */}
+        {!readOnly && (
         <div className="flex items-center gap-0.5 border-l border-zinc-200 pl-1.5 dark:border-zinc-800">
           <button
             type="button"
@@ -251,22 +254,25 @@ export function MultiSelectionBar({
             <Eraser className="h-3.5 w-3.5" />
           </button>
         </div>
+        )}
 
         {/* Copy / Replace / Delete */}
         <div className="flex items-center gap-0.5 border-l border-zinc-200 pl-1.5 dark:border-zinc-800">
-          <button
-            type="button"
-            onClick={() => setShowReplace((v) => !v)}
-            title="Replace all matched text"
-            className={`flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-              showReplace
-                ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
-                : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800'
-            }`}
-          >
-            <Replace className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Replace</span>
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => setShowReplace((v) => !v)}
+              title="Replace all matched text"
+              className={`flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                showReplace
+                  ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
+                  : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <Replace className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Replace</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleCopy}
@@ -280,15 +286,17 @@ export function MultiSelectionBar({
             )}
             <span className="hidden md:inline">{copied ? 'Copied' : 'Copy'}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => onAction({ type: 'delete' })}
-            title="Delete all matched text"
-            aria-label="Delete all matched text"
-            className="flex h-8 w-8 items-center justify-center rounded-md text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => onAction({ type: 'delete' })}
+              title="Delete all matched text"
+              aria-label="Delete all matched text"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Dismiss */}
@@ -304,7 +312,7 @@ export function MultiSelectionBar({
       </div>
 
       {/* Inline replace bar */}
-      {showReplace && (
+      {!readOnly && showReplace && (
         <form
           onSubmit={handleReplaceSubmit}
           className="mt-2 flex items-center gap-2 border-t border-zinc-100 pt-2 dark:border-zinc-800"

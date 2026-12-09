@@ -15,6 +15,7 @@ const HEADER_OFFSET = 104;
 interface ScrollSpyProps {
   title: string;
   headings: HeadingItem[];
+  readSurface?: boolean;
   onHeadingJump?: (id: string) => void;
 }
 
@@ -24,7 +25,7 @@ interface IndicatorGeom {
   visible: boolean;
 }
 
-export function ScrollSpy({ title, headings, onHeadingJump }: ScrollSpyProps) {
+export function ScrollSpy({ title, headings, readSurface = false, onHeadingJump }: ScrollSpyProps) {
   const [activeId, setActiveId] = useState<string>(TOP_ID);
   const [readProgress, setReadProgress] = useState<number>(0);
   const [collapsed, setCollapsed] = useState<boolean>(false);
@@ -344,7 +345,9 @@ export function ScrollSpy({ title, headings, onHeadingJump }: ScrollSpyProps) {
         {trackRefs && fadeEdges.top && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-gradient-to-b from-[#F6F6F4] to-transparent dark:from-[#111113]"
+            className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-gradient-to-b to-transparent dark:from-[#111113] ${
+              readSurface ? 'from-white' : 'from-[#F6F6F4]'
+            }`}
           />
         )}
 
@@ -530,7 +533,9 @@ export function ScrollSpy({ title, headings, onHeadingJump }: ScrollSpyProps) {
         {trackRefs && fadeEdges.bottom && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-gradient-to-t from-[#F6F6F4] to-transparent dark:from-[#111113]"
+            className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-gradient-to-t to-transparent dark:from-[#111113] ${
+              readSurface ? 'from-white' : 'from-[#F6F6F4]'
+            }`}
           />
         )}
       </div>

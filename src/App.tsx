@@ -408,6 +408,14 @@ export default function App() {
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
 
+  const isReadMode = viewMode === 'read';
+  const isDocumentView = isReadMode || viewMode === 'write';
+
+  useEffect(() => {
+    document.body.classList.toggle('bg-white', isReadMode);
+    document.body.classList.toggle('bg-[#F6F6F4]', !isReadMode);
+  }, [isReadMode]);
+
   // Keep footnotesRef aligned and persist draft cleanly to localStorage
   useEffect(() => {
     footnotesRef.current = footnotes;
@@ -436,9 +444,9 @@ export default function App() {
     return () => window.removeEventListener('scroll', hide);
   }, [hoveredFootnote]);
 
-  // Mount initial / view-switched HTML into contentEditable host
+  // Mount initial / view-switched HTML into document canvas host (Read or Write)
   useEffect(() => {
-    if (viewMode !== 'write') return;
+    if (!isDocumentView) return;
     const el = editorRef.current;
     if (!el) return;
     if (el.innerHTML !== htmlSnapshot) {
@@ -448,11 +456,11 @@ export default function App() {
       refreshDocumentMetrics();
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [viewMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isDocumentView]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Re-run metrics when fonts finish loading or theme/font changes (computed colors & font families update!)
   useEffect(() => {
-    if (viewMode !== 'write') return;
+    if (!isDocumentView) return;
     const raf = window.requestAnimationFrame(() => {
       refreshDocumentMetrics();
       if (multiSelection) {
@@ -460,11 +468,11 @@ export default function App() {
       }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [sheetFont, isDark, viewMode, refreshDocumentMetrics, recomputeHighlights, multiSelection]);
+  }, [sheetFont, isDark, viewMode, isDocumentView, refreshDocumentMetrics, recomputeHighlights, multiSelection]);
 
   // Keep highlight rects aligned on resize / layout changes
   useEffect(() => {
-    if (!multiSelection || viewMode !== 'write') {
+    if (!multiSelection || !isDocumentView) {
       setHighlightRects([]);
       return;
     }
@@ -478,7 +486,7 @@ export default function App() {
       ro.disconnect();
       window.removeEventListener('resize', update);
     };
-  }, [multiSelection, viewMode, recomputeHighlights]);
+  }, [multiSelection, isDocumentView, recomputeHighlights]);
 
   const commitEditorChange = useCallback(
     (immediateHistory = true, overrideFootnotes?: Record<string, FootnoteEntry>) => {
@@ -666,7 +674,7 @@ export default function App() {
     (group: LanguageGroupId, label: string, detail: string) => {
       const root = editorRef.current;
       if (!root) return;
-      if (viewMode !== 'write') setViewMode('write');
+      if (!isDocumentView) setViewMode('write');
       const spans = findMatchesByLanguageGroup(root, group);
       if (spans.length === 0) return;
       window.getSelection()?.removeAllRanges();
@@ -694,14 +702,14 @@ export default function App() {
       setMultiSelection(next);
       scrollMatchIntoView(spans[0]);
     },
-    [viewMode]
+    [isDocumentView]
   );
 
   const handleInspectorSelectStyle = useCallback(
     (sig: StyleSignature, label: string) => {
       const root = editorRef.current;
       if (!root) return;
-      if (viewMode !== 'write') setViewMode('write');
+      if (!isDocumentView) setViewMode('write');
       const spans = findMatchesByStyle(root, sig, 'exact');
       if (spans.length === 0) return;
       window.getSelection()?.removeAllRanges();
@@ -717,7 +725,7 @@ export default function App() {
       setMultiSelection(next);
       scrollMatchIntoView(spans[0]);
     },
-    [viewMode]
+    [isDocumentView]
   );
 
   const handleBatchAction = useCallback(
@@ -838,7 +846,7 @@ export default function App() {
         return;
       }
 
-      if (!multiSelection || viewMode !== 'write') return;
+      if (!multiSelection || !isDocumentView) return;
 
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -853,6 +861,14 @@ export default function App() {
         void handleCopyMulti();
         return;
       }
+      if (e.key === 'F3' || (e.key === 'Enter' && !isMod)) {
+        e.preventDefault();
+        handleNavigateMatch(e.shiftKey ? -1 : 1);
+        return;
+      }
+
+      if (viewMode !== 'write') return;
+
       if (isMod && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         handleBatchAction({ type: 'bold' });
@@ -871,11 +887,6 @@ export default function App() {
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();
         handleBatchAction({ type: 'delete' });
-        return;
-      }
-      if (e.key === 'F3' || (e.key === 'Enter' && !isMod)) {
-        e.preventDefault();
-        handleNavigateMatch(e.shiftKey ? -1 : 1);
       }
     };
 
@@ -884,6 +895,7 @@ export default function App() {
   }, [
     multiSelection,
     viewMode,
+    isDocumentView,
     handleUndo,
     handleRedo,
     handleCopyMulti,
@@ -1004,6 +1016,7 @@ export default function App() {
   const handlePasteEvent = useCallback(
     (e: React.ClipboardEvent<HTMLDivElement>) => {
       e.preventDefault();
+      if (viewMode !== 'write') return;
       const htmlData = e.clipboardData.getData('text/html');
       const plainData = e.clipboardData.getData('text/plain');
 
@@ -1333,7 +1346,7 @@ export default function App() {
     const prevTitle = title;
     const prevHtml = htmlSnapshot;
     const prevFns = { ...footnotesRef.current };
-    setViewMode('write');
+    if (!isDocumentView) setViewMode('write');
     setTitle(SAMPLE_TITLE);
     applyHtmlProgrammatically(SAMPLE_HTML, true, { ...SAMPLE_FOOTNOTES });
     showToast('Loaded multilingual sample', 'Undo', () => {
@@ -1341,7 +1354,7 @@ export default function App() {
       applyHtmlProgrammatically(prevHtml, true, prevFns);
       setToast(null);
     });
-  }, [title, htmlSnapshot, applyHtmlProgrammatically, showToast]);
+  }, [isDocumentView, title, htmlSnapshot, applyHtmlProgrammatically, showToast]);
 
   // Footnote actions (insert, reuse, edit, remove single marker, delete reference, jump & flash)
   const flashElement = useCallback((el: HTMLElement) => {
@@ -1597,10 +1610,10 @@ export default function App() {
         setTitle(baseTitle);
         applyHtmlProgrammatically(plainTextToHtml(text), true, {});
       }
-      setViewMode('write');
+      if (!isDocumentView) setViewMode('write');
       showToast(`Imported ${file.name}`);
     },
-    [applyHtmlProgrammatically, showToast]
+    [isDocumentView, applyHtmlProgrammatically, showToast]
   );
 
   const handleDropFile = useCallback(
@@ -1683,13 +1696,13 @@ export default function App() {
   }, [title, htmlSnapshot, sheetFont, pdfPageSize, footnotes, filenameBase, showToast]);
 
   const handlePrintPdf = useCallback(() => {
-    if (viewMode !== 'write') {
+    if (!isDocumentView) {
       setViewMode('write');
       window.setTimeout(() => window.print(), 180);
     } else {
       window.print();
     }
-  }, [viewMode]);
+  }, [isDocumentView]);
 
   const isEmpty = stats.characters === 0 && !title.trim();
 
@@ -1716,15 +1729,21 @@ export default function App() {
         if (e.currentTarget === e.target) setIsDraggingFile(false);
       }}
       onDrop={(e) => void handleDropFile(e)}
-      className="min-h-screen bg-[#F6F6F4] text-zinc-900 transition-colors duration-150 dark:bg-[#111113] dark:text-zinc-100"
+      className={`min-h-screen text-zinc-900 transition-colors duration-150 dark:bg-[#111113] dark:text-zinc-100 ${
+        isReadMode ? 'bg-white' : 'bg-[#F6F6F4]'
+      }`}
     >
       {/* Clean 3-Zone Top Bar */}
-      <header className="no-print relative z-40 border-b border-zinc-200/80 bg-[#F6F6F4]/90 backdrop-blur-md dark:border-zinc-800/80 dark:bg-[#111113]/90">
+      <header
+        className={`no-print relative z-40 border-b border-zinc-200/80 backdrop-blur-md transition-colors duration-150 dark:border-zinc-800/80 dark:bg-[#111113]/90 ${
+          isReadMode ? 'bg-white/90' : 'bg-[#F6F6F4]/90'
+        }`}
+      >
         <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-8 px-6">
           {/* Zone 1: Single text element wordmark */}
           <button
             type="button"
-            onClick={() => setViewMode('write')}
+            onClick={() => setViewMode('read')}
             className="text-[17px] font-bold tracking-[-0.03em] text-zinc-900 whitespace-nowrap shrink-0 dark:text-zinc-100"
           >
             Recto
@@ -1737,6 +1756,7 @@ export default function App() {
           >
             {(
               [
+                { id: 'read', label: 'Read' },
                 { id: 'write', label: 'Write' },
                 { id: 'markdown', label: 'Markdown' },
                 { id: 'html', label: 'HTML' },
@@ -1872,176 +1892,199 @@ export default function App() {
 
       {/* Main Workspace */}
       <main className="mx-auto max-w-[1380px] px-4 pb-28 pt-7 sm:px-6 sm:pt-9">
-        {viewMode === 'write' ? (
+        {isDocumentView ? (
           <div className="xl:grid xl:grid-cols-[216px_minmax(0,820px)_216px] xl:justify-center xl:gap-10">
-            <ScrollSpy title={title} headings={scrollSpyHeadings} />
+            <ScrollSpy title={title} headings={scrollSpyHeadings} readSurface={isReadMode} />
 
             <div className="min-w-0">
-              <EditorToolbar
-              canUndo={historyMeta.canUndo}
-              canRedo={historyMeta.canRedo}
-              activeMarks={activeMarks}
-              sheetFont={sheetFont}
-              isEmpty={isEmpty}
-              onUndo={handleUndo}
-              onRedo={handleRedo}
-              onBlockChange={handleBlockChange}
-              onToggleMark={handleToggleMark}
-              onToggleList={handleToggleList}
-              onApplyColor={handleApplyColor}
-              onApplyHighlight={handleApplyHighlight}
-              onClearFormatting={handleClearFormatting}
-              onInsertFootnote={() => openInsertFootnoteDialog(false)}
-              onSheetFontChange={setSheetFont}
-              onPasteClick={() => void handleToolbarPaste()}
-              onClearDoc={handleClearDoc}
-            />
-
-            {/* Archival Paper Sheet */}
-            <article
-              ref={overlayHostRef}
-              className="print-sheet relative mx-auto min-h-[68vh] max-w-[840px] rounded-xl border border-zinc-200/90 bg-white px-7 py-10 sm:px-14 sm:py-14 dark:border-zinc-800 dark:bg-[#18181B]"
-            >
-              {/* Multi-selection visual highlight overlay (non-destructive) */}
-              {highlightRects.length > 0 && multiSelection && (
-                <div
-                  aria-hidden="true"
-                  className="no-print pointer-events-none absolute inset-0 overflow-hidden rounded-xl"
-                >
-                  {highlightRects.map((rect, idx) => {
-                    const isFocused = rect.matchIndex === multiSelection.focusedIndex;
-                    const colorClass =
-                      multiSelection.kind === 'encoding'
-                        ? isFocused
-                          ? 'bg-teal-500/28 ring-1 ring-teal-600/80 dark:bg-teal-400/30 dark:ring-teal-400/85'
-                          : 'bg-teal-500/16 border-b border-teal-600/45 dark:bg-teal-400/20 dark:border-teal-400/50'
-                        : isFocused
-                        ? 'bg-blue-500/26 ring-1 ring-blue-600/80 dark:bg-blue-400/30 dark:ring-blue-400/85'
-                        : 'bg-blue-500/16 border-b border-blue-600/45 dark:bg-blue-400/20 dark:border-blue-400/50';
-                    return (
-                      <div
-                        key={`${rect.matchId}-${idx}`}
-                        style={{
-                          transform: `translate3d(${rect.left - 1}px, ${rect.top}px, 0)`,
-                          width: rect.width + 2,
-                          height: rect.height,
-                        }}
-                        className={`absolute left-0 top-0 rounded-[3px] transition-opacity duration-150 ${colorClass}`}
-                      />
-                    );
-                  })}
-                </div>
+              {!isReadMode && (
+                <EditorToolbar
+                  canUndo={historyMeta.canUndo}
+                  canRedo={historyMeta.canRedo}
+                  activeMarks={activeMarks}
+                  sheetFont={sheetFont}
+                  isEmpty={isEmpty}
+                  onUndo={handleUndo}
+                  onRedo={handleRedo}
+                  onBlockChange={handleBlockChange}
+                  onToggleMark={handleToggleMark}
+                  onToggleList={handleToggleList}
+                  onApplyColor={handleApplyColor}
+                  onApplyHighlight={handleApplyHighlight}
+                  onClearFormatting={handleClearFormatting}
+                  onInsertFootnote={() => openInsertFootnoteDialog(false)}
+                  onSheetFontChange={setSheetFont}
+                  onPasteClick={() => void handleToolbarPaste()}
+                  onClearDoc={handleClearDoc}
+                />
               )}
 
-              {/* Document Title */}
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    editorRef.current?.focus();
-                  }
-                }}
-                placeholder="Untitled document"
-                aria-label="Document title"
-                className="relative z-10 mb-7 w-full border-b border-zinc-100 bg-transparent pb-5 font-sans text-[clamp(1.65rem,3vw,2.25rem)] font-bold leading-tight tracking-[-0.03em] text-zinc-900 placeholder:text-zinc-300 focus:border-zinc-300 focus:outline-none dark:border-zinc-800/80 dark:text-zinc-100 dark:placeholder:text-zinc-700 dark:focus:border-zinc-700"
-              />
+              {/* Document Sheet (bordered card in Write mode, seamless borderless white canvas in Read mode) */}
+              <article
+                ref={overlayHostRef}
+                className={
+                  isReadMode
+                    ? 'print-sheet relative mx-auto min-h-[68vh] max-w-[840px] bg-white px-7 py-6 sm:px-14 sm:py-8 dark:bg-[#111113]'
+                    : 'print-sheet relative mx-auto min-h-[68vh] max-w-[840px] rounded-xl border border-zinc-200/90 bg-white px-7 py-10 sm:px-14 sm:py-14 dark:border-zinc-800 dark:bg-[#18181B]'
+                }
+              >
+                {/* Multi-selection visual highlight overlay (non-destructive) */}
+                {highlightRects.length > 0 && multiSelection && (
+                  <div
+                    aria-hidden="true"
+                    className={`no-print pointer-events-none absolute inset-0 overflow-hidden ${
+                      isReadMode ? '' : 'rounded-xl'
+                    }`}
+                  >
+                    {highlightRects.map((rect, idx) => {
+                      const isFocused = rect.matchIndex === multiSelection.focusedIndex;
+                      const colorClass =
+                        multiSelection.kind === 'encoding'
+                          ? isFocused
+                            ? 'bg-teal-500/28 ring-1 ring-teal-600/80 dark:bg-teal-400/30 dark:ring-teal-400/85'
+                            : 'bg-teal-500/16 border-b border-teal-600/45 dark:bg-teal-400/20 dark:border-teal-400/50'
+                          : isFocused
+                          ? 'bg-blue-500/26 ring-1 ring-blue-600/80 dark:bg-blue-400/30 dark:ring-blue-400/85'
+                          : 'bg-blue-500/16 border-b border-blue-600/45 dark:bg-blue-400/20 dark:border-blue-400/50';
+                      return (
+                        <div
+                          key={`${rect.matchId}-${idx}`}
+                          style={{
+                            transform: `translate3d(${rect.left - 1}px, ${rect.top}px, 0)`,
+                            width: rect.width + 2,
+                            height: rect.height,
+                          }}
+                          className={`absolute left-0 top-0 rounded-[3px] transition-opacity duration-150 ${colorClass}`}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
 
-              {/* Rich ContentEditable Canvas */}
-              <div
-                ref={editorRef}
-                contentEditable
-                suppressContentEditableWarning
-                spellCheck
-                role="textbox"
-                aria-multiline="true"
-                aria-label="Document body"
-                data-empty={stats.characters === 0 ? 'true' : 'false'}
-                data-placeholder="Start writing, paste formatted text, or drop a .md, .html, or .txt file here…"
-                onInput={() => {
-                  if (multiSelection) setMultiSelection(null);
-                  commitEditorChange(false);
-                }}
-                onPaste={handlePasteEvent}
-                onContextMenu={handleContextMenu}
-                onMouseDown={(e) => {
-                  // Left-click clears active multi-selection so normal cursor editing feels native
-                  if (e.button === 0 && multiSelection) {
-                    setMultiSelection(null);
+                {/* Document Title */}
+                {isReadMode ? (
+                  <h1 className="relative z-10 mb-7 w-full border-b border-zinc-100 pb-5 font-sans text-[clamp(1.65rem,3vw,2.25rem)] font-bold leading-tight tracking-[-0.03em] text-zinc-900 dark:border-zinc-800/80 dark:text-zinc-100">
+                    {title.trim() || 'Untitled document'}
+                  </h1>
+                ) : (
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        editorRef.current?.focus();
+                      }
+                    }}
+                    placeholder="Untitled document"
+                    aria-label="Document title"
+                    className="relative z-10 mb-7 w-full border-b border-zinc-100 bg-transparent pb-5 font-sans text-[clamp(1.65rem,3vw,2.25rem)] font-bold leading-tight tracking-[-0.03em] text-zinc-900 placeholder:text-zinc-300 focus:border-zinc-300 focus:outline-none dark:border-zinc-800/80 dark:text-zinc-100 dark:placeholder:text-zinc-700 dark:focus:border-zinc-700"
+                  />
+                )}
+
+                {/* Rich Document Canvas (contentEditable only in Write mode) */}
+                <div
+                  ref={editorRef}
+                  contentEditable={!isReadMode}
+                  suppressContentEditableWarning
+                  spellCheck={!isReadMode}
+                  role={isReadMode ? undefined : 'textbox'}
+                  aria-multiline={isReadMode ? undefined : 'true'}
+                  aria-label={isReadMode ? 'Document content' : 'Document body'}
+                  data-empty={stats.characters === 0 ? 'true' : 'false'}
+                  data-placeholder={
+                    isReadMode
+                      ? 'Nothing to read yet.'
+                      : 'Start writing, paste formatted text, or drop a .md, .html, or .txt file here…'
                   }
-                }}
-                onKeyUp={updateActiveMarks}
-                onKeyDown={(e) => {
-                  const target = e.target as HTMLElement | null;
-                  const sup = target?.closest?.('sup[data-fn-id]') as HTMLElement | null;
-                  if (sup && (e.key === 'Enter' || e.key === ' ')) {
-                    e.preventDefault();
-                    const fnId = sup.getAttribute('data-fn-id');
-                    const found = orderedFootnotes.find((f) => f.entry.id === fnId);
-                    if (found) handleJumpToReference(found.number);
-                  }
-                }}
-                onMouseOver={(e) => {
-                  const sup = (e.target as HTMLElement | null)?.closest?.(
-                    'sup[data-fn-id]'
-                  ) as HTMLElement | null;
-                  if (sup) scheduleHoverOpen(sup);
-                }}
-                onMouseOut={(e) => {
-                  const sup = (e.target as HTMLElement | null)?.closest?.(
-                    'sup[data-fn-id]'
-                  ) as HTMLElement | null;
-                  if (sup) {
-                    const related = e.relatedTarget as Node | null;
-                    if (!related || !sup.contains(related)) {
-                      scheduleHoverClose();
+                  onInput={() => {
+                    if (isReadMode) return;
+                    if (multiSelection) setMultiSelection(null);
+                    commitEditorChange(false);
+                  }}
+                  onPaste={handlePasteEvent}
+                  onContextMenu={handleContextMenu}
+                  onMouseDown={(e) => {
+                    // Left-click clears active multi-selection so normal cursor editing feels native
+                    if (e.button === 0 && multiSelection) {
+                      setMultiSelection(null);
                     }
-                  }
-                }}
-                onClick={(e) => {
-                  const sup = (e.target as HTMLElement | null)?.closest?.(
-                    'sup[data-fn-id]'
-                  ) as HTMLElement | null;
-                  if (sup) {
-                    e.preventDefault();
-                    const fnId = sup.getAttribute('data-fn-id');
-                    const found = orderedFootnotes.find((f) => f.entry.id === fnId);
-                    if (found) handleJumpToReference(found.number);
-                    return;
-                  }
-                  updateActiveMarks();
-                }}
-                onDoubleClick={(e) => {
-                  const sup = (e.target as HTMLElement | null)?.closest?.(
-                    'sup[data-fn-id]'
-                  ) as HTMLElement | null;
-                  if (sup) {
-                    e.preventDefault();
-                    const fnId = sup.getAttribute('data-fn-id');
-                    if (fnId) handleEditFootnoteOpen(fnId);
-                  }
-                }}
-                className={`recto-editor relative z-10 min-h-[48vh] text-zinc-800 dark:text-zinc-200 ${
-                  sheetFont === 'serif'
-                    ? 'font-sheet-serif'
-                    : sheetFont === 'sans'
-                    ? 'font-sheet-sans'
-                    : 'font-sheet-mono'
-                }`}
-              />
+                  }}
+                  onKeyUp={() => {
+                    if (!isReadMode) updateActiveMarks();
+                  }}
+                  onKeyDown={(e) => {
+                    const target = e.target as HTMLElement | null;
+                    const sup = target?.closest?.('sup[data-fn-id]') as HTMLElement | null;
+                    if (sup && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      const fnId = sup.getAttribute('data-fn-id');
+                      const found = orderedFootnotes.find((f) => f.entry.id === fnId);
+                      if (found) handleJumpToReference(found.number);
+                    }
+                  }}
+                  onMouseOver={(e) => {
+                    const sup = (e.target as HTMLElement | null)?.closest?.(
+                      'sup[data-fn-id]'
+                    ) as HTMLElement | null;
+                    if (sup) scheduleHoverOpen(sup);
+                  }}
+                  onMouseOut={(e) => {
+                    const sup = (e.target as HTMLElement | null)?.closest?.(
+                      'sup[data-fn-id]'
+                    ) as HTMLElement | null;
+                    if (sup) {
+                      const related = e.relatedTarget as Node | null;
+                      if (!related || !sup.contains(related)) {
+                        scheduleHoverClose();
+                      }
+                    }
+                  }}
+                  onClick={(e) => {
+                    const sup = (e.target as HTMLElement | null)?.closest?.(
+                      'sup[data-fn-id]'
+                    ) as HTMLElement | null;
+                    if (sup) {
+                      e.preventDefault();
+                      const fnId = sup.getAttribute('data-fn-id');
+                      const found = orderedFootnotes.find((f) => f.entry.id === fnId);
+                      if (found) handleJumpToReference(found.number);
+                      return;
+                    }
+                    if (!isReadMode) updateActiveMarks();
+                  }}
+                  onDoubleClick={(e) => {
+                    if (isReadMode) return;
+                    const sup = (e.target as HTMLElement | null)?.closest?.(
+                      'sup[data-fn-id]'
+                    ) as HTMLElement | null;
+                    if (sup) {
+                      e.preventDefault();
+                      const fnId = sup.getAttribute('data-fn-id');
+                      if (fnId) handleEditFootnoteOpen(fnId);
+                    }
+                  }}
+                  className={`recto-editor relative z-10 min-h-[48vh] text-zinc-800 dark:text-zinc-200 ${
+                    sheetFont === 'serif'
+                      ? 'font-sheet-serif'
+                      : sheetFont === 'sans'
+                      ? 'font-sheet-sans'
+                      : 'font-sheet-mono'
+                  }`}
+                />
 
-              {/* Grokipedia-style References / Footnotes bibliography */}
-              <ReferencesSection
-                footnotes={orderedFootnotes}
-                onJumpToMarker={handleJumpToMarker}
-                onEdit={handleEditFootnoteOpen}
-                onCiteAgain={handleReuseFootnote}
-                onDelete={handleDeleteFootnote}
-                onAddNew={() => openInsertFootnoteDialog(false)}
-              />
-            </article>
+                {/* Grokipedia-style References / Footnotes bibliography */}
+                <ReferencesSection
+                  footnotes={orderedFootnotes}
+                  readOnly={isReadMode}
+                  onJumpToMarker={handleJumpToMarker}
+                  onEdit={handleEditFootnoteOpen}
+                  onCiteAgain={handleReuseFootnote}
+                  onDelete={handleDeleteFootnote}
+                  onAddNew={() => openInsertFootnoteDialog(false)}
+                />
+              </article>
 
             {/* Quiet Unboxed Metadata Footer Line */}
             <div className="no-print mx-auto mt-4 flex max-w-[840px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-1 text-xs text-zinc-500 dark:text-zinc-400">
@@ -2153,6 +2196,7 @@ export default function App() {
         <ContextMenu
           menu={contextMenu}
           multiSelection={multiSelection}
+          readOnly={isReadMode}
           onClose={() => setContextMenu(null)}
           onSelectByStyle={handleSelectByStyle}
           onSelectByEncoding={handleSelectByEncoding}
@@ -2168,9 +2212,10 @@ export default function App() {
       )}
 
       {/* Grokipedia-style Inline Footnote Hover Preview Card */}
-      {hoveredFootnote && viewMode === 'write' && !contextMenu && !footnoteDialog && (
+      {hoveredFootnote && isDocumentView && !contextMenu && !footnoteDialog && (
         <FootnoteHoverCard
           hovered={hoveredFootnote}
+          readOnly={isReadMode}
           onMouseEnter={cancelHoverClose}
           onMouseLeave={scheduleHoverClose}
           onJumpToReference={handleJumpToReference}
@@ -2193,9 +2238,10 @@ export default function App() {
       )}
 
       {/* Floating Multi-Selection Batch Action Bar */}
-      {multiSelection && viewMode === 'write' && (
+      {multiSelection && isDocumentView && (
         <MultiSelectionBar
           selection={multiSelection}
+          readOnly={isReadMode}
           onAction={handleBatchAction}
           onCopyAll={() => void handleCopyMulti()}
           onNavigate={handleNavigateMatch}
@@ -2205,7 +2251,7 @@ export default function App() {
 
       {/* On-Demand Document Inspector */}
       <DocumentInspector
-        open={inspectorOpen && viewMode === 'write'}
+        open={inspectorOpen && isDocumentView}
         initialTab={inspectorTab}
         encodings={docEncodings}
         styles={docStyles}
@@ -2221,7 +2267,7 @@ export default function App() {
           role="status"
           aria-live="polite"
           className={`no-print recto-pop fixed right-5 z-50 flex items-center gap-3 rounded-lg border border-zinc-200 bg-zinc-900 px-3.5 py-2 text-xs text-white shadow-lg dark:border-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 ${
-            multiSelection && viewMode === 'write' ? 'bottom-20' : 'bottom-5'
+            multiSelection && isDocumentView ? 'bottom-20' : 'bottom-5'
           }`}
         >
           <span>{toast.message}</span>

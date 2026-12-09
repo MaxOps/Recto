@@ -4,6 +4,7 @@ import type { OrderedFootnote } from '../types';
 
 interface ReferencesSectionProps {
   footnotes: OrderedFootnote[];
+  readOnly?: boolean;
   onJumpToMarker: (refId: string) => void;
   onEdit: (id: string) => void;
   onCiteAgain: (id: string) => void;
@@ -13,6 +14,7 @@ interface ReferencesSectionProps {
 
 export function ReferencesSection({
   footnotes,
+  readOnly = false,
   onJumpToMarker,
   onEdit,
   onCiteAgain,
@@ -41,14 +43,16 @@ export function ReferencesSection({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={onAddNew}
-          className="no-print inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 whitespace-nowrap"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add footnote
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={onAddNew}
+            className="no-print inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 whitespace-nowrap"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add footnote
+          </button>
+        )}
       </div>
 
       <ol
@@ -156,35 +160,37 @@ export function ReferencesSection({
                     )}
                   </div>
 
-                  <div className="no-print flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/fn:opacity-100">
-                    <button
-                      type="button"
-                      onClick={() => onCiteAgain(entry.id)}
-                      title="Insert another citation to this source at caret"
-                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
-                    >
-                      <Quote className="h-2.5 w-2.5" />
-                      Cite
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onEdit(entry.id)}
-                      title="Edit footnote"
-                      aria-label={`Edit footnote ${number}`}
-                      className="flex h-5 w-5 items-center justify-center rounded text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
-                    >
-                      <Pencil className="h-2.5 w-2.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDelete(entry.id)}
-                      title="Delete footnote and all its inline markers"
-                      aria-label={`Delete footnote ${number}`}
-                      className="flex h-5 w-5 items-center justify-center rounded text-zinc-500 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:text-zinc-400 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-                    >
-                      <Trash2 className="h-2.5 w-2.5" />
-                    </button>
-                  </div>
+                  {!readOnly && (
+                    <div className="no-print flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/fn:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => onCiteAgain(entry.id)}
+                        title="Insert another citation to this source at caret"
+                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+                      >
+                        <Quote className="h-2.5 w-2.5" />
+                        Cite
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEdit(entry.id)}
+                        title="Edit footnote"
+                        aria-label={`Edit footnote ${number}`}
+                        className="flex h-5 w-5 items-center justify-center rounded text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+                      >
+                        <Pencil className="h-2.5 w-2.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDelete(entry.id)}
+                        title="Delete footnote and all its inline markers"
+                        aria-label={`Delete footnote ${number}`}
+                        className="flex h-5 w-5 items-center justify-center rounded text-zinc-500 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:text-zinc-400 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-2.5 w-2.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </li>
