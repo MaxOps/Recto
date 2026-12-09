@@ -5,6 +5,7 @@ import { DocumentInspector } from './components/DocumentInspector';
 import { EditorToolbar, type ActiveMarks } from './components/EditorToolbar';
 import { ExportPopover } from './components/ExportPopover';
 import { MultiSelectionBar } from './components/MultiSelectionBar';
+import { ScrollSpy } from './components/ScrollSpy';
 import { SourcePreview } from './components/SourcePreview';
 import {
   applyBatchAction,
@@ -28,7 +29,8 @@ import {
   slugifyFilename,
   triggerFileDownload,
 } from './lib/exporters';
-import { SAMPLE_HTML, SAMPLE_TITLE } from './lib/sampleDocument';
+import { extractHeadingsFromEditor, type HeadingItem } from './lib/headings';
+import { PREVIOUS_SAMPLE_MARKER, SAMPLE_HTML, SAMPLE_TITLE } from './lib/sampleDocument';
 import {
   looksLikeMarkdown,
   markdownToSafeHtml,
@@ -80,9 +82,13 @@ function loadInitialDraft(): SavedDraft {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedDraft>;
       if (typeof parsed.html === 'string') {
+        const isUntouchedOldSample =
+          parsed.title === SAMPLE_TITLE &&
+          parsed.html.includes(PREVIOUS_SAMPLE_MARKER) &&
+          parsed.html.includes('02. Working With Multiple Language Encodings');
         return {
           title: typeof parsed.title === 'string' ? parsed.title : '',
-          html: sanitizeRichHtml(parsed.html),
+          html: isUntouchedOldSample ? SAMPLE_HTML : sanitizeRichHtml(parsed.html),
           sheetFont:
             parsed.sheetFont === 'sans' ||
             parsed.sheetFont === 'mono' ||
@@ -240,6 +246,7 @@ export default function App() {
   const [inspectorTab, setInspectorTab] = useState<'encodings' | 'styles'>('encodings');
   const [docEncodings, setDocEncodings] = useState<DocumentEncodingEntry[]>([]);
   const [docStyles, setDocStyles] = useState<DocumentStyleEntry[]>([]);
+  const [docHeadings, setDocHeadings] = useState<HeadingItem[]>([]);
   const [stats, setStats] = useState<DocumentStats>({
     words: 0,
     characters: 0,
@@ -311,8 +318,10 @@ export default function App() {
     if (!root) return;
     const encodings = scanDocumentEncodings(root);
     const styles = scanDocumentStyles(root);
+    const headings = extractHeadingsFromEditor(root);
     setDocEncodings(encodings);
     setDocStyles(styles);
+    setDocHeadings(headings);
     setStats(computeDocumentStats(root, encodings.length));
   }, []);
 
@@ -1310,7 +1319,7 @@ export default function App() {
     >
       {/* Clean 3-Zone Top Bar */}
       <header className="no-print sticky top-0 z-30 border-b border-zinc-200/80 bg-[#F6F6F4]/90 backdrop-blur-md dark:border-zinc-800/80 dark:bg-[#111113]/90">
-        <div className="mx-auto flex h-14 max-w-[1200px] items-center justify-between gap-8 px-6">
+        <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-8 px-6">
           {/* Zone 1: Single text element wordmark */}
           <button
             type="button"
@@ -1400,10 +1409,13 @@ export default function App() {
       </header>
 
       {/* Main Workspace */}
-      <main className="mx-auto max-w-[1200px] px-4 pb-24 pt-7 sm:px-6 sm:pt-9">
+      <main className="mx-auto max-w-[1380px] px-4 pb-28 pt-7 sm:px-6 sm:pt-9">
         {viewMode === 'write' ? (
-          <>
-            <EditorToolbar
+          <div className="xl:grid xl:grid-cols-[216px_minmax(0,820px)_216px] xl:justify-center xl:gap-10">
+            <ScrollSpy title={title} headings={docHeadings} />
+
+            <div className="min-w-0">
+              <EditorToolbar
               canUndo={historyMeta.canUndo}
               canRedo={historyMeta.canRedo}
               activeMarks={activeMarks}
@@ -1549,7 +1561,11 @@ export default function App() {
                 Select text and right-click to match by style or encoding
               </p>
             </div>
-          </>
+            </div>
+
+            {/* Balanced right gutter so the writing sheet stays centered on wide desktops */}
+            <div aria-hidden="true" className="hidden xl:block" />
+          </div>
         ) : viewMode === 'markdown' ? (
           <SourcePreview
             format="markdown"

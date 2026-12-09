@@ -2,6 +2,7 @@ import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import TurndownService from 'turndown';
 import type { DocumentStats, PdfPageSize, SheetFont } from '../types';
+import { addHeadingIdsToHtml } from './headings';
 import { escapeHtml, sanitizeRichHtml } from './sanitize';
 
 function createTurndown(): TurndownService {
@@ -165,7 +166,7 @@ export function exportToHtmlDocument(
   font: SheetFont,
   mode: 'full' | 'fragment' = 'full'
 ): string {
-  const clean = sanitizeRichHtml(html);
+  const clean = addHeadingIdsToHtml(sanitizeRichHtml(html));
   if (mode === 'fragment') {
     const heading = title.trim() ? `<h1>${escapeHtml(title.trim())}</h1>\n` : '';
     return `${heading}${formatHtmlFragment(clean)}\n`;
