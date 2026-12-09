@@ -1,4 +1,4 @@
-import { ChevronDown, Moon, Sun } from 'lucide-react';
+import { ChevronDown, Moon, Sun, Upload } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, type ContextMenuState } from './components/ContextMenu';
 import { DocumentInspector } from './components/DocumentInspector';
@@ -6,6 +6,7 @@ import { EditorToolbar, type ActiveMarks } from './components/EditorToolbar';
 import { ExportPopover } from './components/ExportPopover';
 import { FootnoteDialog, type FootnoteDialogState } from './components/FootnoteDialog';
 import { FootnoteHoverCard, type HoveredFootnoteState } from './components/FootnoteHoverCard';
+import { ImportPopover } from './components/ImportPopover';
 import { MultiSelectionBar } from './components/MultiSelectionBar';
 import { ReferencesSection } from './components/ReferencesSection';
 import { ScrollSpy } from './components/ScrollSpy';
@@ -277,6 +278,7 @@ export default function App() {
   const [sheetFont, setSheetFont] = useState<SheetFont>(initial.sheetFont);
   const [isDark, setIsDark] = useState(initial.isDark);
   const [viewMode, setViewMode] = useState<ViewMode>('write');
+  const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [pdfPageSize, setPdfPageSize] = useState<PdfPageSize>('a4');
   const [isExportingPdf, setIsExportingPdf] = useState(false);
@@ -313,6 +315,8 @@ export default function App() {
   const editorRef = useRef<HTMLDivElement>(null);
   const overlayHostRef = useRef<HTMLDivElement>(null);
   const savedRangeRef = useRef<Range | null>(null);
+  const mdFileInputRef = useRef<HTMLInputElement>(null);
+  const htmlFileInputRef = useRef<HTMLInputElement>(null);
   const footnotesRef = useRef<Record<string, FootnoteEntry>>(initial.footnotes);
   const hoverOpenTimerRef = useRef<number | null>(null);
   const hoverCloseTimerRef = useRef<number | null>(null);
@@ -1554,33 +1558,39 @@ export default function App() {
     }
   }, []);
 
-  // File drag-and-drop import (.md, .html, .txt)
-  const handleDropFile = useCallback(
-    async (e: React.DragEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      setIsDraggingFile(false);
-      const file = e.dataTransfer.files?.[0];
-      if (!file) return;
+  // Shared file import (.md, .html, .txt) for both Upload dropdown and drag-and-drop
+  const importFile = useCallback(
+    async (file: File, expectedFormat?: 'markdown' | 'html') => {
       const name = file.name.toLowerCase();
-      if (
-        !name.endsWith('.md') &&
-        !name.endsWith('.markdown') &&
-        !name.endsWith('.html') &&
-        !name.endsWith('.htm') &&
-        !name.endsWith('.txt')
-      ) {
+      const isMd = name.endsWith('.md') || name.endsWith('.markdown');
+      const isHtml = name.endsWith('.html') || name.endsWith('.htm');
+      const isTxt = name.endsWith('.txt');
+
+      if (expectedFormat === 'markdown' && !isMd && !isTxt) {
+        showToast('Choose a .md or .markdown file to import.');
+        return;
+      }
+      if (expectedFormat === 'html' && !isHtml) {
+        showToast('Choose an .html or .htm file to import.');
+        return;
+      }
+      if (!expectedFormat && !isMd && !isHtml && !isTxt) {
         showToast('Drop a .txt, .md, or .html file to import.');
         return;
       }
+
       const text = await file.text();
       const baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
-      if (name.endsWith('.md') || name.endsWith('.markdown')) {
+      if (expectedFormat === 'markdown' || isMd) {
         const { cleanedMarkdown, footnotes: parsedFns } = extractMarkdownFootnotes(text);
         setTitle(baseTitle);
         applyHtmlProgrammatically(markdownToSafeHtml(cleanedMarkdown), true, parsedFns);
-      } else if (name.endsWith('.html') || name.endsWith('.htm')) {
+      } else if (expectedFormat === 'html' || isHtml) {
         const parsed = new DOMParser().parseFromString(text, 'text/html');
-        const docTitle = parsed.title?.trim() || baseTitle;
+        const docTitleEl = parsed.body.querySelector('h1.doc-title');
+        const docTitle =
+          docTitleEl?.textContent?.trim() || parsed.title?.trim() || baseTitle;
+        if (docTitleEl) docTitleEl.remove();
         setTitle(docTitle);
         applyHtmlProgrammatically(parsed.body.innerHTML || text, true, {});
       } else {
@@ -1591,6 +1601,17 @@ export default function App() {
       showToast(`Imported ${file.name}`);
     },
     [applyHtmlProgrammatically, showToast]
+  );
+
+  const handleDropFile = useCallback(
+    async (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      setIsDraggingFile(false);
+      const file = e.dataTransfer.files?.[0];
+      if (!file) return;
+      await importFile(file);
+    },
+    [importFile]
   );
 
   // Include References section at the bottom of the Grokipedia Scroll Spy when footnotes exist
@@ -1743,17 +1764,63 @@ export default function App() {
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              className="hidden sm:inline py-1 text-zinc-500 whitespace-nowrap shrink-0 transition-colors hover:text-zinc-900 hover:underline hover:underline-offset-4 dark:text-zinc-400 dark:hover:text-zinc-100"
-            >
-              Sample
-            </button>
           </nav>
 
-          {/* Zone 3: Theme and primary export action */}
+          {/* Zone 3: Upload/Sample, Theme, and primary Export action */}
           <div className="flex shrink-0 items-center gap-1.5">
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                data-import-trigger="true"
+                aria-haspopup="menu"
+                aria-expanded={importOpen}
+                onClick={() => {
+                  setExportOpen(false);
+                  setImportOpen((o) => !o);
+                }}
+                title="Load sample or upload file"
+                aria-label="Load sample or upload file"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                  importOpen
+                    ? 'bg-zinc-200/80 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
+                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                }`}
+              >
+                <Upload className="h-4 w-4" />
+              </button>
+
+              <ImportPopover
+                open={importOpen}
+                onClose={() => setImportOpen(false)}
+                onLoadSample={handleLoadSample}
+                onUploadMarkdown={() => mdFileInputRef.current?.click()}
+                onUploadHtml={() => htmlFileInputRef.current?.click()}
+              />
+
+              <input
+                ref={mdFileInputRef}
+                type="file"
+                accept=".md,.markdown,text/markdown"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void importFile(file, 'markdown');
+                }}
+              />
+              <input
+                ref={htmlFileInputRef}
+                type="file"
+                accept=".html,.htm,text/html"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void importFile(file, 'html');
+                }}
+              />
+            </div>
+
             <button
               type="button"
               onClick={() => setIsDark((d) => !d)}
@@ -1770,7 +1837,10 @@ export default function App() {
                 data-export-trigger="true"
                 aria-haspopup="dialog"
                 aria-expanded={exportOpen}
-                onClick={() => setExportOpen((o) => !o)}
+                onClick={() => {
+                  setImportOpen(false);
+                  setExportOpen((o) => !o);
+                }}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[13px] font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
                 <span>Export</span>
