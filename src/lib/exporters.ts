@@ -338,7 +338,9 @@ export function exportToHtmlDocument(
         border: 1px solid #e4e4e7;
         border-radius: 8px;
         padding: 1rem 1.15rem;
-        overflow-x: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+        overflow-wrap: anywhere;
       }
       pre code { background: transparent; padding: 0; }
       mark {

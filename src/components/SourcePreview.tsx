@@ -131,7 +131,7 @@ export function SourcePreview({
 
       <div className="min-h-[68vh] rounded-xl border border-zinc-200/90 bg-white px-7 py-8 sm:px-12 sm:py-10 dark:border-zinc-800 dark:bg-zinc-900">
         {content.trim() ? (
-          <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-[13px] leading-[1.72] text-zinc-800 dark:text-zinc-200">
+          <pre className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] overflow-x-hidden font-mono text-[13px] leading-[1.72] text-zinc-800 dark:text-zinc-200">
             <code>
               {htmlTokens
                 ? htmlTokens.map((tok, idx) =>
