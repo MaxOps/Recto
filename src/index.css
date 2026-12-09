@@ -1,0 +1,299 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Noto Sans JP", "Noto Sans SC", "Noto Sans KR", "Noto Sans Arabic", "Noto Sans Devanagari", sans-serif;
+  --font-serif: "Source Serif 4", ui-serif, Georgia, Cambria, "Times New Roman", "Noto Serif JP", "Noto Serif SC", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  [role="menuitem"],
+  select {
+    cursor: pointer;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+}
+
+/* Rich text sheet typography */
+.recto-editor {
+  outline: none;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  caret-color: #2563eb;
+}
+
+.recto-editor.font-sheet-serif {
+  font-family: var(--font-serif);
+  font-size: 1.0625rem;
+  line-height: 1.75;
+}
+
+.recto-editor.font-sheet-sans {
+  font-family: var(--font-sans);
+  font-size: 0.96875rem;
+  line-height: 1.72;
+}
+
+.recto-editor.font-sheet-mono {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.75;
+}
+
+.recto-editor h1 {
+  font-family: var(--font-sans);
+  font-size: 1.875rem;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-top: 1.75rem;
+  margin-bottom: 0.75rem;
+  text-wrap: balance;
+}
+
+.recto-editor h2 {
+  font-family: var(--font-sans);
+  font-size: 1.375rem;
+  line-height: 1.32;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin-top: 1.65rem;
+  margin-bottom: 0.55rem;
+  text-wrap: balance;
+}
+
+.recto-editor h3 {
+  font-family: var(--font-sans);
+  font-size: 1.125rem;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-top: 1.35rem;
+  margin-bottom: 0.45rem;
+}
+
+.recto-editor > :first-child {
+  margin-top: 0;
+}
+
+.recto-editor p {
+  margin-bottom: 0.95rem;
+}
+
+.recto-editor p:last-child {
+  margin-bottom: 0;
+}
+
+.recto-editor ul {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.recto-editor ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.recto-editor li {
+  margin-bottom: 0.3rem;
+}
+
+.recto-editor blockquote {
+  margin: 1.25rem 0;
+  padding: 0.9rem 1.25rem;
+  border: 1px solid #e4e4e7;
+  border-radius: 0.5rem;
+  background-color: #fafafa;
+  font-style: italic;
+  color: #3f3f46;
+}
+
+.dark .recto-editor blockquote {
+  border-color: #27272a;
+  background-color: #1f1f23;
+  color: #d4d4d8;
+}
+
+.recto-editor code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  padding: 0.12em 0.36em;
+  border-radius: 0.25rem;
+  background-color: #f4f4f5;
+  color: #18181b;
+}
+
+.dark .recto-editor code {
+  background-color: #27272a;
+  color: #f4f4f5;
+}
+
+.recto-editor pre {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  line-height: 1.65;
+  padding: 1rem 1.15rem;
+  border-radius: 0.5rem;
+  border: 1px solid #e4e4e7;
+  background-color: #fafafa;
+  overflow-x: auto;
+  margin: 1.1rem 0;
+}
+
+.dark .recto-editor pre {
+  border-color: #27272a;
+  background-color: #141417;
+}
+
+.recto-editor pre code {
+  padding: 0;
+  background: transparent;
+  font-size: inherit;
+}
+
+.recto-editor a {
+  color: #2563eb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: rgba(37, 99, 235, 0.45);
+}
+
+.dark .recto-editor a {
+  color: #60a5fa;
+  text-decoration-color: rgba(96, 165, 250, 0.45);
+}
+
+.recto-editor hr {
+  border: 0;
+  border-top: 1px solid #e4e4e7;
+  margin: 1.75rem 0;
+}
+
+.dark .recto-editor hr {
+  border-top-color: #27272a;
+}
+
+.recto-editor table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.25rem 0;
+  font-size: 0.92em;
+}
+
+.recto-editor th,
+.recto-editor td {
+  border: 1px solid #e4e4e7;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+
+.dark .recto-editor th,
+.dark .recto-editor td {
+  border-color: #27272a;
+}
+
+.recto-editor th {
+  font-weight: 600;
+  background-color: #fafafa;
+}
+
+.dark .recto-editor th {
+  background-color: #1f1f23;
+}
+
+.recto-editor mark {
+  background-color: #fef08a;
+  color: #18181b;
+  padding: 0.04em 0.14em;
+  border-radius: 0.15rem;
+}
+
+.recto-editor[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  color: #a1a1aa;
+  pointer-events: none;
+  display: block;
+  height: 0;
+}
+
+.dark .recto-editor[data-empty="true"]::before {
+  color: #71717a;
+}
+
+/* Native subtle fade-scale for menus */
+@keyframes rectoPop {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.recto-pop {
+  animation: rectoPop 140ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes rectoSlideUp {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.recto-bar-up {
+  animation: rectoSlideUp 170ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recto-pop,
+  .recto-bar-up {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Native browser print fallback */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #18181b !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+    background: #ffffff !important;
+  }
+  .recto-editor {
+    color: #18181b !important;
+  }
+}

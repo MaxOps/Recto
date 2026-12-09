@@ -1,0 +1,6 @@
+{
+  "name": "Recto",
+  "description": "A minimal text editor for pasting, matching text by style or language encoding, and exporting to Markdown, HTML, or PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
