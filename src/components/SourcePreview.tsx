@@ -1,5 +1,18 @@
 import { Check, Copy, Download } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { tokenizeHtml, type HtmlTokenType } from '../lib/htmlHighlight';
+
+const HTML_TOKEN_CLASSES: Record<Exclude<HtmlTokenType, 'text'>, string> = {
+  bracket: 'text-zinc-400 dark:text-zinc-500',
+  tag: 'text-blue-700 dark:text-sky-400',
+  attrName: 'text-violet-700 dark:text-violet-400',
+  attrValue: 'text-emerald-700 dark:text-emerald-400',
+  punct: 'text-zinc-400 dark:text-zinc-500',
+  comment: 'italic text-zinc-400 dark:text-zinc-500',
+  doctype: 'font-medium text-amber-700 dark:text-amber-400',
+  entity: 'text-amber-700 dark:text-amber-300',
+  cssValue: 'text-cyan-700 dark:text-cyan-300',
+};
 
 interface SourcePreviewProps {
   format: 'markdown' | 'html';
@@ -29,6 +42,11 @@ export function SourcePreview({
   const byteCount = new TextEncoder().encode(content).length;
   const formattedBytes =
     byteCount >= 1024 ? `${(byteCount / 1024).toFixed(1)} KB` : `${byteCount} B`;
+
+  const htmlTokens = useMemo(
+    () => (format === 'html' && content.trim() ? tokenizeHtml(content) : null),
+    [format, content]
+  );
 
   const handleCopy = () => {
     onCopy();
@@ -114,7 +132,19 @@ export function SourcePreview({
       <div className="min-h-[68vh] rounded-xl border border-zinc-200/90 bg-white px-7 py-8 sm:px-12 sm:py-10 dark:border-zinc-800 dark:bg-zinc-900">
         {content.trim() ? (
           <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-[13px] leading-[1.72] text-zinc-800 dark:text-zinc-200">
-            <code>{content}</code>
+            <code>
+              {htmlTokens
+                ? htmlTokens.map((tok, idx) =>
+                    tok.type === 'text' ? (
+                      tok.value
+                    ) : (
+                      <span key={idx} className={HTML_TOKEN_CLASSES[tok.type]}>
+                        {tok.value}
+                      </span>
+                    )
+                  )
+                : content}
+            </code>
           </pre>
         ) : (
           <p className="text-sm text-zinc-400 dark:text-zinc-500">
