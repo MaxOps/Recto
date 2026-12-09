@@ -152,7 +152,7 @@ function getFontStackCss(font: SheetFont): { body: string; size: string } {
   switch (font) {
     case 'sans':
       return {
-        body: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", "Noto Sans SC", "Noto Sans Arabic", "Noto Serif Tibetan", "Kailasa", "Microsoft Himalaya", sans-serif',
+        body: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", "Noto Sans SC", "Noto Sans Arabic", "Noto Serif Tibetan", "Kailasa", "Microsoft Himalaya", sans-serif',
         size: '15.5px',
       };
     case 'mono':
@@ -292,7 +292,7 @@ export function exportToHtmlDocument(
         margin: 0 auto;
       }
       .doc-title {
-        font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         font-size: 2.15rem;
         line-height: 1.2;
         font-weight: 700;
@@ -302,7 +302,7 @@ export function exportToHtmlDocument(
         border-bottom: 1px solid #e4e4e7;
       }
       h1, h2, h3, h4 {
-        font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         font-weight: 600;
         letter-spacing: -0.02em;
         line-height: 1.3;
@@ -434,7 +434,7 @@ export async function exportToPdf(
   styleTag.textContent = `
     .pdf-root * { box-sizing: border-box; }
     .pdf-title {
-      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      font-family: "Inter", system-ui, sans-serif;
       font-size: 30px;
       line-height: 1.22;
       font-weight: 700;
@@ -445,7 +445,7 @@ export async function exportToPdf(
       border-bottom: 1px solid #e4e4e7;
     }
     .pdf-body h1, .pdf-body h2, .pdf-body h3, .pdf-body h4 {
-      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      font-family: "Inter", system-ui, sans-serif;
       color: #18181b;
       font-weight: 600;
       line-height: 1.3;
@@ -519,7 +519,7 @@ export async function exportToPdf(
       color: #3f3f46;
     }
     .pdf-refs h2 {
-      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      font-family: "Inter", system-ui, sans-serif;
       font-size: 15px;
       font-weight: 600;
       color: #18181b;
