@@ -188,3 +188,13 @@ export interface OrderedFootnote {
   refIds: string[];
 }
 
+export interface DocumentVersion {
+  id: string;
+  versionNumber: number;
+  timestamp: number;
+  title: string;
+  html: string;
+  footnotes: Record<string, FootnoteEntry>;
+  summary?: string;
+}
+

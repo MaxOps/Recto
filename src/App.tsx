@@ -1,4 +1,4 @@
-import { ChevronDown, Moon, Sun, Upload } from 'lucide-react';
+import { ChevronDown, History, Moon, Sun, Upload } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, type ContextMenuState } from './components/ContextMenu';
 import { DocumentInspector } from './components/DocumentInspector';
@@ -11,6 +11,8 @@ import { MultiSelectionBar } from './components/MultiSelectionBar';
 import { ReferencesSection } from './components/ReferencesSection';
 import { ScrollSpy } from './components/ScrollSpy';
 import { SourcePreview } from './components/SourcePreview';
+import { VersionDiffView, type VersionCompareMode } from './components/VersionDiffView';
+import { VersionHistorySidebar } from './components/VersionHistorySidebar';
 import {
   applyBatchAction,
   computeHighlightRects,
@@ -60,11 +62,17 @@ import {
   findMatchesByStyle,
   scanDocumentStyles,
 } from './lib/styleMatcher';
+import {
+  areSnapshotsEqual,
+  createDocumentVersion,
+  type DocumentSnapshot,
+} from './lib/versionHistory';
 import type {
   ActiveMultiSelection,
   DocumentEncodingEntry,
   DocumentStats,
   DocumentStyleEntry,
+  DocumentVersion,
   EncodingInfo,
   EncodingMatchMode,
   FootnoteEntry,
@@ -80,6 +88,7 @@ import type {
 
 const STORAGE_KEY = 'recto_draft_v1';
 const MAX_HISTORY = 60;
+const MAX_VERSIONS = 50;
 
 interface SavedDraft {
   title: string;
@@ -87,6 +96,13 @@ interface SavedDraft {
   footnotes: Record<string, FootnoteEntry>;
   sheetFont: SheetFont;
   isDark: boolean;
+  versions?: DocumentVersion[];
+  nextVersionNumber?: number;
+}
+
+interface InitialDraftState extends SavedDraft {
+  versions: DocumentVersion[];
+  nextVersionNumber: number;
 }
 
 interface HistoryEntry {
@@ -101,7 +117,47 @@ interface ToastState {
   onAction?: () => void;
 }
 
-function loadInitialDraft(): SavedDraft {
+function normalizeStoredVersions(
+  rawVersions: unknown,
+  fallbackSnap: DocumentSnapshot,
+  storedNext?: number
+): { versions: DocumentVersion[]; nextVersionNumber: number } {
+  if (Array.isArray(rawVersions) && rawVersions.length > 0) {
+    const valid = rawVersions
+      .filter(
+        (v): v is DocumentVersion =>
+          Boolean(v) &&
+          typeof v === 'object' &&
+          typeof (v as DocumentVersion).id === 'string' &&
+          typeof (v as DocumentVersion).versionNumber === 'number' &&
+          typeof (v as DocumentVersion).timestamp === 'number' &&
+          typeof (v as DocumentVersion).html === 'string'
+      )
+      .map((v) => ({
+        id: v.id,
+        versionNumber: v.versionNumber,
+        timestamp: v.timestamp,
+        title: typeof v.title === 'string' ? v.title : '',
+        html: v.html,
+        footnotes:
+          v.footnotes && typeof v.footnotes === 'object' ? v.footnotes : {},
+        summary: typeof v.summary === 'string' ? v.summary : undefined,
+      }));
+    if (valid.length > 0) {
+      const maxNum = Math.max(...valid.map((v) => v.versionNumber));
+      return {
+        versions: valid.slice(-MAX_VERSIONS),
+        nextVersionNumber: Math.max(storedNext ?? 1, maxNum + 1),
+      };
+    }
+  }
+  return {
+    versions: [createDocumentVersion(1, fallbackSnap, 'Initial version')],
+    nextVersionNumber: 2,
+  };
+}
+
+function loadInitialDraft(): InitialDraftState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -126,10 +182,29 @@ function loadInitialDraft(): SavedDraft {
           !parsed.html.includes('lang="bo"') &&
           Object.keys(storedFootnotes).length === 5;
         const upgradeSample = isUntouchedV1 || isUntouchedV2 || isUntouchedV3;
+        const resolvedTitle = typeof parsed.title === 'string' ? parsed.title : '';
+        const resolvedHtml = upgradeSample ? SAMPLE_HTML : sanitizeRichHtml(parsed.html);
+        const resolvedFootnotes = upgradeSample ? { ...SAMPLE_FOOTNOTES } : storedFootnotes;
+        const { versions, nextVersionNumber } = upgradeSample
+          ? {
+              versions: [
+                createDocumentVersion(
+                  1,
+                  { title: resolvedTitle, html: resolvedHtml, footnotes: resolvedFootnotes },
+                  'Initial version'
+                ),
+              ],
+              nextVersionNumber: 2,
+            }
+          : normalizeStoredVersions(
+              parsed.versions,
+              { title: resolvedTitle, html: resolvedHtml, footnotes: resolvedFootnotes },
+              parsed.nextVersionNumber
+            );
         return {
-          title: typeof parsed.title === 'string' ? parsed.title : '',
-          html: upgradeSample ? SAMPLE_HTML : sanitizeRichHtml(parsed.html),
-          footnotes: upgradeSample ? { ...SAMPLE_FOOTNOTES } : storedFootnotes,
+          title: resolvedTitle,
+          html: resolvedHtml,
+          footnotes: resolvedFootnotes,
           sheetFont:
             parsed.sheetFont === 'sans' ||
             parsed.sheetFont === 'mono' ||
@@ -137,18 +212,25 @@ function loadInitialDraft(): SavedDraft {
               ? parsed.sheetFont
               : 'serif',
           isDark: Boolean(parsed.isDark),
+          versions,
+          nextVersionNumber,
         };
       }
     }
   } catch {
     // Ignore storage read failures
   }
-  return {
+  const fallbackSnap: DocumentSnapshot = {
     title: SAMPLE_TITLE,
     html: SAMPLE_HTML,
     footnotes: { ...SAMPLE_FOOTNOTES },
+  };
+  return {
+    ...fallbackSnap,
     sheetFont: 'serif',
     isDark: false,
+    versions: [createDocumentVersion(1, fallbackSnap, 'Initial version')],
+    nextVersionNumber: 2,
   };
 }
 
@@ -312,16 +394,27 @@ export default function App() {
   });
   const [toast, setToast] = useState<ToastState | null>(null);
 
+  const [versions, setVersions] = useState<DocumentVersion[]>(initial.versions);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
+  const [versionCompareMode, setVersionCompareMode] =
+    useState<VersionCompareMode>('version');
+
   const editorRef = useRef<HTMLDivElement>(null);
   const overlayHostRef = useRef<HTMLDivElement>(null);
   const savedRangeRef = useRef<Range | null>(null);
   const mdFileInputRef = useRef<HTMLInputElement>(null);
   const htmlFileInputRef = useRef<HTMLInputElement>(null);
   const footnotesRef = useRef<Record<string, FootnoteEntry>>(initial.footnotes);
+  const titleRef = useRef(initial.title);
+  const htmlSnapshotRef = useRef(initial.html);
+  const versionsRef = useRef<DocumentVersion[]>(initial.versions);
+  const nextVersionNumberRef = useRef<number>(initial.nextVersionNumber);
   const hoverOpenTimerRef = useRef<number | null>(null);
   const hoverCloseTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const historyDebounceRef = useRef<number | null>(null);
+  const versionDebounceRef = useRef<number | null>(null);
 
   // Undo / Redo history stack storing sanitized HTML + footnotes dictionary
   const historyRef = useRef<{ stack: HistoryEntry[]; index: number }>({
@@ -416,10 +509,22 @@ export default function App() {
     document.body.classList.toggle('bg-[#F6F6F4]', !isReadMode);
   }, [isReadMode]);
 
-  // Keep footnotesRef aligned and persist draft cleanly to localStorage
+  // Keep live snapshot refs aligned and persist draft + versions to localStorage
   useEffect(() => {
     footnotesRef.current = footnotes;
   }, [footnotes]);
+
+  useEffect(() => {
+    titleRef.current = title;
+  }, [title]);
+
+  useEffect(() => {
+    htmlSnapshotRef.current = htmlSnapshot;
+  }, [htmlSnapshot]);
+
+  useEffect(() => {
+    versionsRef.current = versions;
+  }, [versions]);
 
   useEffect(() => {
     try {
@@ -429,12 +534,14 @@ export default function App() {
         footnotes,
         sheetFont,
         isDark,
+        versions,
+        nextVersionNumber: nextVersionNumberRef.current,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore quota errors
     }
-  }, [title, htmlSnapshot, footnotes, sheetFont, isDark]);
+  }, [title, htmlSnapshot, footnotes, sheetFont, isDark, versions]);
 
   // Dismiss hover preview card smoothly on scroll
   useEffect(() => {
@@ -444,9 +551,11 @@ export default function App() {
     return () => window.removeEventListener('scroll', hide);
   }, [hoveredFootnote]);
 
+  const isPreviewingVersion = Boolean(historyOpen && selectedVersionId);
+
   // Mount initial / view-switched HTML into document canvas host (Read or Write)
   useEffect(() => {
-    if (!isDocumentView) return;
+    if (!isDocumentView || isPreviewingVersion) return;
     const el = editorRef.current;
     if (!el) return;
     if (el.innerHTML !== htmlSnapshot) {
@@ -456,7 +565,7 @@ export default function App() {
       refreshDocumentMetrics();
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [isDocumentView]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isDocumentView, isPreviewingVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Re-run metrics when fonts finish loading or theme/font changes (computed colors & font families update!)
   useEffect(() => {
@@ -488,6 +597,40 @@ export default function App() {
     };
   }, [multiSelection, isDocumentView, recomputeHighlights]);
 
+  const recordVersionSnapshot = useCallback(
+    (snapshot: DocumentSnapshot, summary?: string): DocumentVersion | null => {
+      if (versionDebounceRef.current) {
+        window.clearTimeout(versionDebounceRef.current);
+        versionDebounceRef.current = null;
+      }
+      const latest = versionsRef.current[versionsRef.current.length - 1];
+      if (latest && areSnapshotsEqual(latest, snapshot)) {
+        return null;
+      }
+      const verNum = nextVersionNumberRef.current;
+      nextVersionNumberRef.current = verNum + 1;
+      const created = createDocumentVersion(verNum, snapshot, summary);
+      const nextList = [...versionsRef.current, created].slice(-MAX_VERSIONS);
+      versionsRef.current = nextList;
+      setVersions(nextList);
+      return created;
+    },
+    []
+  );
+
+  const scheduleVersionSnapshot = useCallback(
+    (snapshot: DocumentSnapshot, summary = 'Edited document') => {
+      if (versionDebounceRef.current) {
+        window.clearTimeout(versionDebounceRef.current);
+      }
+      versionDebounceRef.current = window.setTimeout(() => {
+        versionDebounceRef.current = null;
+        recordVersionSnapshot(snapshot, summary);
+      }, 1400);
+    },
+    [recordVersionSnapshot]
+  );
+
   const commitEditorChange = useCallback(
     (immediateHistory = true, overrideFootnotes?: Record<string, FootnoteEntry>) => {
       const el = editorRef.current;
@@ -501,6 +644,7 @@ export default function App() {
       const ordered = syncFootnoteMarkers(el, fns);
       setOrderedFootnotes(ordered);
       const html = el.innerHTML;
+      htmlSnapshotRef.current = html;
       setHtmlSnapshot(html);
       if (immediateHistory) {
         if (historyDebounceRef.current) {
@@ -514,6 +658,10 @@ export default function App() {
           pushHistory(html, footnotesRef.current);
         }, 420);
       }
+      scheduleVersionSnapshot(
+        { title: titleRef.current, html, footnotes: fns },
+        'Edited document'
+      );
       const encodings = scanDocumentEncodings(el);
       const styles = scanDocumentStyles(el);
       const headings = extractHeadingsFromEditor(el);
@@ -522,14 +670,16 @@ export default function App() {
       setDocHeadings(headings);
       setStats(computeDocumentStats(el, encodings.length));
     },
-    [pushHistory]
+    [pushHistory, scheduleVersionSnapshot]
   );
 
   const applyHtmlProgrammatically = useCallback(
     (
       nextHtml: string,
       recordHistory = true,
-      nextFootnotes?: Record<string, FootnoteEntry>
+      nextFootnotes?: Record<string, FootnoteEntry>,
+      versionSummary?: string,
+      overrideTitle?: string
     ) => {
       const clean = sanitizeRichHtml(nextHtml);
       const fns = nextFootnotes ?? footnotesRef.current;
@@ -537,6 +687,10 @@ export default function App() {
         footnotesRef.current = nextFootnotes;
         setFootnotes(nextFootnotes);
       }
+      if (overrideTitle !== undefined) {
+        titleRef.current = overrideTitle;
+      }
+      htmlSnapshotRef.current = clean;
       setHtmlSnapshot(clean);
       setMultiSelection(null);
       setHoveredFootnote(null);
@@ -546,11 +700,17 @@ export default function App() {
       if (recordHistory) {
         pushHistory(clean, fns);
       }
+      if (versionSummary) {
+        recordVersionSnapshot(
+          { title: titleRef.current, html: clean, footnotes: fns },
+          versionSummary
+        );
+      }
       window.requestAnimationFrame(() => {
         refreshDocumentMetrics(fns);
       });
     },
-    [pushHistory, refreshDocumentMetrics]
+    [pushHistory, recordVersionSnapshot, refreshDocumentMetrics]
   );
 
   const handleUndo = useCallback(() => {
@@ -560,6 +720,7 @@ export default function App() {
     const prev = h.stack[h.index];
     syncHistoryMeta();
     footnotesRef.current = prev.footnotes;
+    htmlSnapshotRef.current = prev.html;
     setFootnotes(prev.footnotes);
     setHtmlSnapshot(prev.html);
     setMultiSelection(null);
@@ -567,8 +728,12 @@ export default function App() {
     if (editorRef.current) {
       editorRef.current.innerHTML = prev.html;
     }
+    scheduleVersionSnapshot(
+      { title: titleRef.current, html: prev.html, footnotes: prev.footnotes },
+      'Edited document'
+    );
     window.requestAnimationFrame(() => refreshDocumentMetrics(prev.footnotes));
-  }, [refreshDocumentMetrics, syncHistoryMeta]);
+  }, [refreshDocumentMetrics, scheduleVersionSnapshot, syncHistoryMeta]);
 
   const handleRedo = useCallback(() => {
     const h = historyRef.current;
@@ -577,6 +742,7 @@ export default function App() {
     const next = h.stack[h.index];
     syncHistoryMeta();
     footnotesRef.current = next.footnotes;
+    htmlSnapshotRef.current = next.html;
     setFootnotes(next.footnotes);
     setHtmlSnapshot(next.html);
     setMultiSelection(null);
@@ -584,8 +750,12 @@ export default function App() {
     if (editorRef.current) {
       editorRef.current.innerHTML = next.html;
     }
+    scheduleVersionSnapshot(
+      { title: titleRef.current, html: next.html, footnotes: next.footnotes },
+      'Edited document'
+    );
     window.requestAnimationFrame(() => refreshDocumentMetrics(next.footnotes));
-  }, [refreshDocumentMetrics, syncHistoryMeta]);
+  }, [refreshDocumentMetrics, scheduleVersionSnapshot, syncHistoryMeta]);
 
   // Track active formatting marks for the toolbar based on caret position
   const updateActiveMarks = useCallback(() => {
@@ -1334,10 +1504,10 @@ export default function App() {
     const prevHtml = htmlSnapshot;
     const prevFns = { ...footnotesRef.current };
     setTitle('');
-    applyHtmlProgrammatically('', true, {});
+    applyHtmlProgrammatically('', true, {}, 'Cleared page', '');
     showToast('Page cleared', 'Undo', () => {
       setTitle(prevTitle);
-      applyHtmlProgrammatically(prevHtml, true, prevFns);
+      applyHtmlProgrammatically(prevHtml, true, prevFns, 'Restored cleared page', prevTitle);
       setToast(null);
     });
   }, [title, htmlSnapshot, applyHtmlProgrammatically, showToast]);
@@ -1347,11 +1517,18 @@ export default function App() {
     const prevHtml = htmlSnapshot;
     const prevFns = { ...footnotesRef.current };
     if (!isDocumentView) setViewMode('write');
+    setSelectedVersionId(null);
     setTitle(SAMPLE_TITLE);
-    applyHtmlProgrammatically(SAMPLE_HTML, true, { ...SAMPLE_FOOTNOTES });
+    applyHtmlProgrammatically(
+      SAMPLE_HTML,
+      true,
+      { ...SAMPLE_FOOTNOTES },
+      'Loaded sample document',
+      SAMPLE_TITLE
+    );
     showToast('Loaded multilingual sample', 'Undo', () => {
       setTitle(prevTitle);
-      applyHtmlProgrammatically(prevHtml, true, prevFns);
+      applyHtmlProgrammatically(prevHtml, true, prevFns, 'Reverted sample load', prevTitle);
       setToast(null);
     });
   }, [isDocumentView, title, htmlSnapshot, applyHtmlProgrammatically, showToast]);
@@ -1594,10 +1771,17 @@ export default function App() {
 
       const text = await file.text();
       const baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+      setSelectedVersionId(null);
       if (expectedFormat === 'markdown' || isMd) {
         const { cleanedMarkdown, footnotes: parsedFns } = extractMarkdownFootnotes(text);
         setTitle(baseTitle);
-        applyHtmlProgrammatically(markdownToSafeHtml(cleanedMarkdown), true, parsedFns);
+        applyHtmlProgrammatically(
+          markdownToSafeHtml(cleanedMarkdown),
+          true,
+          parsedFns,
+          `Imported ${file.name}`,
+          baseTitle
+        );
       } else if (expectedFormat === 'html' || isHtml) {
         const parsed = new DOMParser().parseFromString(text, 'text/html');
         const docTitleEl = parsed.body.querySelector('h1.doc-title');
@@ -1605,10 +1789,22 @@ export default function App() {
           docTitleEl?.textContent?.trim() || parsed.title?.trim() || baseTitle;
         if (docTitleEl) docTitleEl.remove();
         setTitle(docTitle);
-        applyHtmlProgrammatically(parsed.body.innerHTML || text, true, {});
+        applyHtmlProgrammatically(
+          parsed.body.innerHTML || text,
+          true,
+          {},
+          `Imported ${file.name}`,
+          docTitle
+        );
       } else {
         setTitle(baseTitle);
-        applyHtmlProgrammatically(plainTextToHtml(text), true, {});
+        applyHtmlProgrammatically(
+          plainTextToHtml(text),
+          true,
+          {},
+          `Imported ${file.name}`,
+          baseTitle
+        );
       }
       if (!isDocumentView) setViewMode('write');
       showToast(`Imported ${file.name}`);
@@ -1704,6 +1900,119 @@ export default function App() {
     }
   }, [isDocumentView]);
 
+  const currentSnapshot = useMemo<DocumentSnapshot>(
+    () => ({ title, html: htmlSnapshot, footnotes }),
+    [title, htmlSnapshot, footnotes]
+  );
+
+  const hasUnsavedVersionChanges = useMemo(() => {
+    const latest = versions[versions.length - 1];
+    if (!latest) return true;
+    return !areSnapshotsEqual(latest, currentSnapshot);
+  }, [versions, currentSnapshot]);
+
+  const selectedVersionIndex = useMemo(
+    () => versions.findIndex((v) => v.id === selectedVersionId),
+    [versions, selectedVersionId]
+  );
+  const selectedVersion =
+    selectedVersionIndex >= 0 ? versions[selectedVersionIndex] : null;
+  const previousToSelectedVersion =
+    selectedVersionIndex > 0 ? versions[selectedVersionIndex - 1] : null;
+
+  const handleToggleHistory = useCallback(() => {
+    setImportOpen(false);
+    setExportOpen(false);
+    setContextMenu(null);
+    setHoveredFootnote(null);
+    setHistoryOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setInspectorOpen(false);
+        recordVersionSnapshot(
+          {
+            title: titleRef.current,
+            html: htmlSnapshotRef.current,
+            footnotes: footnotesRef.current,
+          },
+          'Edited document'
+        );
+      } else {
+        setSelectedVersionId(null);
+      }
+      return next;
+    });
+  }, [recordVersionSnapshot]);
+
+  const handleSelectVersion = useCallback(
+    (versionId: string | null) => {
+      if (!versionId) {
+        setSelectedVersionId(null);
+        return;
+      }
+      setVersionCompareMode('version');
+      setSelectedVersionId(versionId);
+      setMultiSelection(null);
+      setHoveredFootnote(null);
+      if (!isDocumentView) setViewMode('write');
+    },
+    [isDocumentView]
+  );
+
+  const handleSaveManualSnapshot = useCallback(() => {
+    const created = recordVersionSnapshot(
+      {
+        title: titleRef.current,
+        html: htmlSnapshotRef.current,
+        footnotes: footnotesRef.current,
+      },
+      'Manual snapshot'
+    );
+    if (created) {
+      showToast(`Saved v${created.versionNumber}`);
+    } else {
+      showToast('Already up to date with latest version');
+    }
+  }, [recordVersionSnapshot, showToast]);
+
+  const handleRestoreVersion = useCallback(
+    (version: DocumentVersion) => {
+      const prevTitle = titleRef.current;
+      const prevHtml = htmlSnapshotRef.current;
+      const prevFns = { ...footnotesRef.current };
+
+      setSelectedVersionId(null);
+      setHistoryOpen(false);
+      setTitle(version.title);
+      applyHtmlProgrammatically(
+        version.html,
+        true,
+        version.footnotes,
+        `Restored from v${version.versionNumber}`,
+        version.title
+      );
+      const newLatest = versionsRef.current[versionsRef.current.length - 1];
+      showToast(
+        newLatest
+          ? `Restored v${version.versionNumber} as v${newLatest.versionNumber}`
+          : `Restored v${version.versionNumber}`,
+        'Undo',
+        () => {
+          setTitle(prevTitle);
+          applyHtmlProgrammatically(
+            prevHtml,
+            true,
+            prevFns,
+            'Reverted restore',
+            prevTitle
+          );
+          setToast(null);
+        }
+      );
+    },
+    [applyHtmlProgrammatically, showToast]
+  );
+
   const isEmpty = stats.characters === 0 && !title.trim();
 
   const activeInspectorKey = useMemo(() => {
@@ -1767,7 +2076,10 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setViewMode(item.id)}
+                  onClick={() => {
+                    setSelectedVersionId(null);
+                    setViewMode(item.id);
+                  }}
                   className={`relative py-1 whitespace-nowrap shrink-0 transition-colors ${
                     active
                       ? 'text-zinc-900 dark:text-zinc-100'
@@ -1843,6 +2155,22 @@ export default function App() {
 
             <button
               type="button"
+              data-history-trigger="true"
+              onClick={handleToggleHistory}
+              title="Version history"
+              aria-label="Version history"
+              aria-expanded={historyOpen}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                historyOpen
+                  ? 'bg-zinc-200/80 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+              }`}
+            >
+              <History className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => setIsDark((d) => !d)}
               title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
               aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
@@ -1892,7 +2220,25 @@ export default function App() {
 
       {/* Main Workspace */}
       <main className="mx-auto max-w-[1380px] px-4 pb-28 pt-7 sm:px-6 sm:pt-9">
-        {isDocumentView ? (
+        {isDocumentView && selectedVersion && historyOpen ? (
+          <div className="xl:grid xl:grid-cols-[216px_minmax(0,820px)_216px] xl:justify-center xl:gap-10">
+            <div aria-hidden="true" className="hidden xl:block" />
+            <VersionDiffView
+              selectedVersion={selectedVersion}
+              previousVersion={previousToSelectedVersion}
+              currentSnapshot={currentSnapshot}
+              isLatestSelected={selectedVersionIndex === versions.length - 1}
+              hasUnsavedChanges={hasUnsavedVersionChanges}
+              compareMode={versionCompareMode}
+              sheetFont={sheetFont}
+              isReadSurface={isReadMode}
+              onCompareModeChange={setVersionCompareMode}
+              onRestore={handleRestoreVersion}
+              onExitPreview={() => setSelectedVersionId(null)}
+            />
+            <div aria-hidden="true" className="hidden xl:block" />
+          </div>
+        ) : isDocumentView ? (
           <div className="xl:grid xl:grid-cols-[216px_minmax(0,820px)_216px] xl:justify-center xl:gap-10">
             <ScrollSpy title={title} headings={scrollSpyHeadings} readSurface={isReadMode} />
 
@@ -1970,7 +2316,19 @@ export default function App() {
                   <input
                     type="text"
                     value={title}
-                    onChange={(e) => setTitle(e.target.value)}
+                    onChange={(e) => {
+                      const nextTitle = e.target.value;
+                      titleRef.current = nextTitle;
+                      setTitle(nextTitle);
+                      scheduleVersionSnapshot(
+                        {
+                          title: nextTitle,
+                          html: htmlSnapshotRef.current,
+                          footnotes: footnotesRef.current,
+                        },
+                        'Edited title'
+                      );
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -2100,6 +2458,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
+                    setHistoryOpen(false);
+                    setSelectedVersionId(null);
                     setInspectorTab('encodings');
                     setInspectorOpen((o) => (inspectorTab === 'encodings' ? !o : true));
                   }}
@@ -2112,6 +2472,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
+                    setHistoryOpen(false);
+                    setSelectedVersionId(null);
                     setInspectorTab('styles');
                     setInspectorOpen((o) => (inspectorTab === 'styles' ? !o : true));
                   }}
@@ -2251,7 +2613,7 @@ export default function App() {
 
       {/* On-Demand Document Inspector */}
       <DocumentInspector
-        open={inspectorOpen && isDocumentView}
+        open={inspectorOpen && isDocumentView && !historyOpen}
         initialTab={inspectorTab}
         encodings={docEncodings}
         styles={docStyles}
@@ -2261,14 +2623,29 @@ export default function App() {
         onSelectStyle={handleInspectorSelectStyle}
       />
 
+      {/* Version History Right Sidebar */}
+      <VersionHistorySidebar
+        open={historyOpen}
+        versions={versions}
+        selectedVersionId={selectedVersionId}
+        hasUnsavedChanges={hasUnsavedVersionChanges}
+        onClose={() => {
+          setHistoryOpen(false);
+          setSelectedVersionId(null);
+        }}
+        onSelectVersion={handleSelectVersion}
+        onRestoreVersion={handleRestoreVersion}
+        onSaveSnapshot={handleSaveManualSnapshot}
+      />
+
       {/* Quiet Toast Feedback */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className={`no-print recto-pop fixed right-5 z-50 flex items-center gap-3 rounded-lg border border-zinc-200 bg-zinc-900 px-3.5 py-2 text-xs text-white shadow-lg dark:border-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 ${
+          className={`no-print recto-pop fixed z-50 flex items-center gap-3 rounded-lg border border-zinc-200 bg-zinc-900 px-3.5 py-2 text-xs text-white shadow-lg dark:border-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 ${
             multiSelection && isDocumentView ? 'bottom-20' : 'bottom-5'
-          }`}
+          } ${historyOpen ? 'right-5 lg:right-[348px]' : 'right-5'}`}
         >
           <span>{toast.message}</span>
           {toast.actionLabel && toast.onAction && (
