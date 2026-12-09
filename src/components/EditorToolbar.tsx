@@ -17,6 +17,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { SheetFont } from '../types';
 
 const TEXT_COLORS = [
@@ -92,6 +93,7 @@ export function EditorToolbar({
   });
   const [isAtTop, setIsAtTop] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   const togglePopover = (
     kind: 'color' | 'highlight',
@@ -102,28 +104,46 @@ export function EditorToolbar({
       return;
     }
     const rect = buttonEl.getBoundingClientRect();
-    const menuWidth = 176;
+    const menuWidth = 172;
+    const menuHeight = 38;
     const left = Math.max(
       12,
       Math.min(rect.left + rect.width / 2 - menuWidth / 2, window.innerWidth - menuWidth - 12)
     );
-    setPopoverCoords({ left, top: rect.bottom + 8 });
+    const fitsBelow = rect.bottom + 8 + menuHeight <= window.innerHeight - 12;
+    const top = fitsBelow ? rect.bottom + 8 : Math.max(12, rect.top - menuHeight - 8);
+    setPopoverCoords({ left, top });
     setOpenMenu(kind);
   };
 
   useEffect(() => {
     if (!openMenu) return;
     const close = (e: MouseEvent) => {
-      if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        toolbarRef.current &&
+        !toolbarRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
         setOpenMenu(null);
       }
     };
-    const onScroll = () => setOpenMenu(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+    };
+    const onScrollOrResize = () => setOpenMenu(null);
+    const toolbarEl = toolbarRef.current;
     window.addEventListener('mousedown', close);
-    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize);
+    toolbarEl?.addEventListener('scroll', onScrollOrResize, { passive: true });
     return () => {
       window.removeEventListener('mousedown', close);
-      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+      toolbarEl?.removeEventListener('scroll', onScrollOrResize);
     };
   }, [openMenu]);
 
@@ -288,32 +308,12 @@ export function EditorToolbar({
             onClick={(e) => togglePopover('color', e.currentTarget)}
             title="Text color"
             aria-label="Text color"
+            aria-haspopup="dialog"
+            aria-expanded={openMenu === 'color'}
             className={iconBtn(openMenu === 'color')}
           >
             <Palette className="h-3.5 w-3.5" />
           </button>
-          {openMenu === 'color' && (
-            <div
-              onMouseDown={(e) => e.preventDefault()}
-              style={{ left: popoverCoords.left, top: popoverCoords.top }}
-              className="recto-pop fixed z-50 flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
-            >
-              {TEXT_COLORS.map((c) => (
-                <button
-                  key={c.label}
-                  type="button"
-                  title={c.label}
-                  aria-label={c.label}
-                  onClick={() => {
-                    onApplyColor(c.value);
-                    setOpenMenu(null);
-                  }}
-                  className="h-5 w-5 rounded-full border border-zinc-300 transition-transform hover:scale-110 dark:border-zinc-600"
-                  style={{ backgroundColor: c.swatch }}
-                />
-              ))}
-            </div>
-          )}
         </div>
 
         {/* Highlight */}
@@ -324,38 +324,12 @@ export function EditorToolbar({
             onClick={(e) => togglePopover('highlight', e.currentTarget)}
             title="Highlight"
             aria-label="Highlight"
+            aria-haspopup="dialog"
+            aria-expanded={openMenu === 'highlight'}
             className={iconBtn(openMenu === 'highlight')}
           >
             <Highlighter className="h-3.5 w-3.5" />
           </button>
-          {openMenu === 'highlight' && (
-            <div
-              onMouseDown={(e) => e.preventDefault()}
-              style={{ left: popoverCoords.left, top: popoverCoords.top }}
-              className="recto-pop fixed z-50 flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
-            >
-              {HIGHLIGHT_COLORS.map((c) => (
-                <button
-                  key={c.label}
-                  type="button"
-                  title={c.label}
-                  aria-label={c.label}
-                  onClick={() => {
-                    onApplyHighlight(c.value);
-                    setOpenMenu(null);
-                  }}
-                  className="relative h-5 w-5 rounded-full border border-zinc-300 transition-transform hover:scale-110 dark:border-zinc-600"
-                  style={{ backgroundColor: c.swatch }}
-                >
-                  {!c.value && (
-                    <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-zinc-500">
-                      /
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         <span className="mx-1.5 h-4 w-px bg-zinc-200 dark:bg-zinc-800" aria-hidden="true" />
@@ -460,6 +434,55 @@ export function EditorToolbar({
         </button>
 
       </div>
+
+      {openMenu &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="dialog"
+            aria-label={openMenu === 'color' ? 'Text color' : 'Highlight color'}
+            onMouseDown={(e) => e.preventDefault()}
+            style={{ left: popoverCoords.left, top: popoverCoords.top }}
+            className="no-print recto-pop fixed z-50 flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white p-2 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.2)] dark:border-zinc-700 dark:bg-zinc-900 dark:shadow-[0_14px_36px_-10px_rgba(0,0,0,0.7)]"
+          >
+            {openMenu === 'color'
+              ? TEXT_COLORS.map((c) => (
+                  <button
+                    key={c.label}
+                    type="button"
+                    title={c.label}
+                    aria-label={c.label}
+                    onClick={() => {
+                      onApplyColor(c.value);
+                      setOpenMenu(null);
+                    }}
+                    className="h-5 w-5 rounded-full border border-zinc-300 transition-transform hover:scale-110 dark:border-zinc-600"
+                    style={{ backgroundColor: c.swatch }}
+                  />
+                ))
+              : HIGHLIGHT_COLORS.map((c) => (
+                  <button
+                    key={c.label}
+                    type="button"
+                    title={c.label}
+                    aria-label={c.label}
+                    onClick={() => {
+                      onApplyHighlight(c.value);
+                      setOpenMenu(null);
+                    }}
+                    className="relative h-5 w-5 rounded-full border border-zinc-300 transition-transform hover:scale-110 dark:border-zinc-600"
+                    style={{ backgroundColor: c.swatch }}
+                  >
+                    {!c.value && (
+                      <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-zinc-500">
+                        /
+                      </span>
+                    )}
+                  </button>
+                ))}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

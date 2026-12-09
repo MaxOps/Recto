@@ -1698,7 +1698,7 @@ export default function App() {
       className="min-h-screen bg-[#F6F6F4] text-zinc-900 transition-colors duration-150 dark:bg-[#111113] dark:text-zinc-100"
     >
       {/* Clean 3-Zone Top Bar */}
-      <header className="no-print border-b border-zinc-200/80 bg-[#F6F6F4]/90 backdrop-blur-md dark:border-zinc-800/80 dark:bg-[#111113]/90">
+      <header className="no-print relative z-40 border-b border-zinc-200/80 bg-[#F6F6F4]/90 backdrop-blur-md dark:border-zinc-800/80 dark:bg-[#111113]/90">
         <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-8 px-6">
           {/* Zone 1: Single text element wordmark */}
           <button
