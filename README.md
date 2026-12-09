@@ -1,6 +1,6 @@
-# Recto
+# polybee
 
-Recto is a browser-based rich text editor for composing, inspecting, and exporting multilingual documents. It combines a clean writing workspace with style matching, script and encoding detection, footnotes, document navigation, and Markdown, HTML, and PDF export.
+polybee is a browser-based rich text editor for composing, inspecting, and exporting multilingual documents. It combines a clean writing workspace with style matching, script and encoding detection, footnotes, document navigation, and Markdown, HTML, and PDF export.
 
 ## Features
 
@@ -71,7 +71,7 @@ The development server runs on `http://localhost:3000`.
 
 ## Usage
 
-1. Open Recto and begin typing or paste an article, rich-text snippet, or Markdown document.
+1. Open polybee and begin typing or paste an article, rich-text snippet, or Markdown document.
 2. Format text from the editor toolbar or select a paragraph and add heading, quote, list, or code styles.
 3. Right-click selected text to find every matching passage by style or language encoding.
 4. Add footnotes from the toolbar. They can include a title, note text, and source URL.
@@ -80,7 +80,7 @@ The development server runs on `http://localhost:3000`.
    - HTML can be exported as a full standalone page or a clean body fragment.
    - PDF export supports A4 and US Letter page sizes.
 
-Draft title, content, footnotes, theme, and sheet font are stored in the browser under `recto_draft_v1`.
+Draft title, content, footnotes, theme, and sheet font are stored in the browser under `polybee_draft_v1`.
 
 ## Project Structure
 
@@ -97,4 +97,4 @@ vite.config.ts      Vite plugins, aliases, asset copying, and dev server setting
 
 ## Privacy
 
-Recto does not require an account or send document content to a backend. Draft data is stored locally in the current browser. Exported files are generated client-side.
+polybee does not require an account or send document content to a backend. Draft data is stored locally in the current browser. Exported files are generated client-side.

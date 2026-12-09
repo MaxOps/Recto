@@ -86,7 +86,8 @@ import type {
   ViewMode,
 } from './types';
 
-const STORAGE_KEY = 'recto_draft_v1';
+const STORAGE_KEY = 'polybee_draft_v1';
+const LEGACY_STORAGE_KEY = 'recto_draft_v1';
 const MAX_HISTORY = 60;
 const MAX_VERSIONS = 50;
 
@@ -159,7 +160,8 @@ function normalizeStoredVersions(
 
 function loadInitialDraft(): InitialDraftState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw =
+      localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedDraft>;
       if (typeof parsed.html === 'string') {
@@ -2055,7 +2057,7 @@ export default function App() {
             onClick={() => setViewMode('read')}
             className="text-[17px] font-bold tracking-[-0.03em] text-zinc-900 whitespace-nowrap shrink-0 dark:text-zinc-100"
           >
-            Recto
+            polybee
           </button>
 
           {/* Zone 2: Clean single-line text navigation links */}
@@ -2544,7 +2546,7 @@ export default function App() {
         >
           <div className="rounded-xl border border-dashed border-blue-500 bg-white px-8 py-6 text-center shadow-lg dark:bg-zinc-900">
             <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-              Drop file to open in Recto
+              Drop file to open in polybee
             </p>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
               Supports .md, .html, and .txt

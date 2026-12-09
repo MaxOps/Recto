@@ -183,7 +183,7 @@ export function collectOrderedFootnotesFromHtml(
 
 /**
  * Parses GFM / Pandoc footnotes (`[^label]` & `[^label]: text`) from Markdown input so
- * pasted or dropped `.md` files import directly as interactive Recto footnotes.
+ * pasted or dropped `.md` files import directly as interactive polybee footnotes.
  */
 export function extractMarkdownFootnotes(markdown: string): {
   cleanedMarkdown: string;
