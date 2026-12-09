@@ -1,7 +1,8 @@
 import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import TurndownService from 'turndown';
-import type { DocumentStats, PdfPageSize, SheetFont } from '../types';
+import type { DocumentStats, FootnoteEntry, PdfPageSize, SheetFont } from '../types';
+import { backlinkLetter, collectOrderedFootnotesFromHtml, formatUrlHostname } from './footnotes';
 import { addHeadingIdsToHtml } from './headings';
 import { escapeHtml, sanitizeRichHtml } from './sanitize';
 
@@ -88,6 +89,16 @@ function createTurndown(): TurndownService {
     },
   });
 
+  // Inline footnote markers -> [^n]
+  td.addRule('footnoteRef', {
+    filter: (node) =>
+      node.nodeName === 'SUP' && Boolean((node as HTMLElement).getAttribute('data-fn-num')),
+    replacement: (_content, node) => {
+      const num = (node as HTMLElement).getAttribute('data-fn-num');
+      return num ? `[^${num}]` : '';
+    },
+  });
+
   return td;
 }
 
@@ -102,53 +113,66 @@ export function slugifyFilename(title: string): string {
   return cleaned || 'untitled-document';
 }
 
-export function exportToMarkdown(title: string, html: string, includeTitle = true): string {
+export function exportToMarkdown(
+  title: string,
+  html: string,
+  includeTitle = true,
+  footnotes: Record<string, FootnoteEntry> = {}
+): string {
   const clean = sanitizeRichHtml(html);
+  const { processedHtml, ordered } = collectOrderedFootnotesFromHtml(clean, footnotes);
   const td = createTurndown();
-  const bodyMd = td.turndown(clean).replace(/\n{3,}/g, '\n\n').trim();
+  const bodyMd = td.turndown(processedHtml).replace(/\n{3,}/g, '\n\n').trim();
   const trimmedTitle = title.trim();
 
-  if (!includeTitle || !trimmedTitle) {
-    return bodyMd ? `${bodyMd}\n` : '';
+  let docMd = bodyMd;
+  if (includeTitle && trimmedTitle && !bodyMd.startsWith(`# ${trimmedTitle}`)) {
+    docMd = bodyMd ? `# ${trimmedTitle}\n\n${bodyMd}` : `# ${trimmedTitle}`;
   }
 
-  // Avoid duplicating H1 if document already starts with exact same heading
-  if (bodyMd.startsWith(`# ${trimmedTitle}`)) {
-    return `${bodyMd}\n`;
+  if (ordered.length > 0) {
+    const defs = ordered
+      .map(({ number, entry }) => {
+        const parts: string[] = [];
+        if (entry.title) parts.push(`**${entry.title}**`);
+        if (entry.text && entry.text !== entry.title) {
+          parts.push(entry.text.replace(/\s+/g, ' ').trim());
+        }
+        if (entry.url) parts.push(entry.url);
+        return `[^${number}]: ${parts.join('. ').replace(/\.\. /g, '. ')}`;
+      })
+      .join('\n');
+    docMd = docMd ? `${docMd}\n\n${defs}` : defs;
   }
 
-  return bodyMd ? `# ${trimmedTitle}\n\n${bodyMd}\n` : `# ${trimmedTitle}\n`;
+  return docMd ? `${docMd}\n` : '';
 }
 
 function getFontStackCss(font: SheetFont): { body: string; size: string } {
   switch (font) {
     case 'sans':
       return {
-        body: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", "Noto Sans SC", "Noto Sans Arabic", sans-serif',
+        body: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", "Noto Sans SC", "Noto Sans Arabic", "Noto Serif Tibetan", "Kailasa", "Microsoft Himalaya", sans-serif',
         size: '15.5px',
       };
     case 'mono':
       return {
-        body: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+        body: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Noto Serif Tibetan", monospace',
         size: '14px',
       };
     case 'serif':
     default:
       return {
-        body: '"Source Serif 4", Georgia, Cambria, "Times New Roman", "Noto Serif JP", "Noto Serif SC", serif',
+        body: '"Source Serif 4", Georgia, Cambria, "Times New Roman", "Noto Serif JP", "Noto Serif SC", "Noto Serif Tibetan", "Kailasa", "Microsoft Himalaya", serif',
         size: '17px',
       };
   }
 }
 
-export function formatHtmlFragment(html: string): string {
-  const clean = sanitizeRichHtml(html);
+export function formatHtmlFragment(alreadySanitizedHtml: string): string {
   // Light, readable pretty-printing for block-level tags
-  return clean
-    .replace(
-      /></g,
-      '>\n<'
-    )
+  return alreadySanitizedHtml
+    .replace(/></g, '>\n<')
     .replace(
       /\n(<\/?(?:strong|b|em|i|u|s|del|code|a|span|mark|sub|sup|small)\b[^>]*>)/g,
       '$1'
@@ -160,21 +184,86 @@ export function formatHtmlFragment(html: string): string {
     .trim();
 }
 
+function renderExportedFootnotesHtml(
+  processedHtml: string,
+  ordered: ReturnType<typeof collectOrderedFootnotesFromHtml>['ordered']
+): { bodyHtml: string; sectionHtml: string } {
+  if (typeof DOMParser === 'undefined' || ordered.length === 0) {
+    return { bodyHtml: processedHtml, sectionHtml: '' };
+  }
+
+  const doc = new DOMParser().parseFromString(`<div>${processedHtml}</div>`, 'text/html');
+  const container = doc.body.firstElementChild as HTMLElement | null;
+  if (!container) return { bodyHtml: processedHtml, sectionHtml: '' };
+
+  container.querySelectorAll('sup[data-fn-num]').forEach((sup) => {
+    const num = sup.getAttribute('data-fn-num') || '1';
+    const refId = sup.getAttribute('data-fn-refid') || `fnref-${num}`;
+    const replacement = doc.createElement('sup');
+    replacement.setAttribute('class', 'fn-ref');
+    replacement.setAttribute('id', refId);
+    const link = doc.createElement('a');
+    link.setAttribute('href', `#fn-${num}`);
+    link.textContent = `[${num}]`;
+    replacement.appendChild(link);
+    sup.parentNode?.replaceChild(replacement, sup);
+  });
+
+  const items = ordered
+    .map(({ number, entry, refIds }) => {
+      const titleHtml = entry.title
+        ? entry.url
+          ? `<a href="${escapeHtml(entry.url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeHtml(entry.title)}</strong></a>${entry.text && entry.text !== entry.title ? '. ' : ''}`
+          : `<strong>${escapeHtml(entry.title)}</strong>${entry.text && entry.text !== entry.title ? '. ' : ''}`
+        : '';
+      const textHtml =
+        entry.text && entry.text !== entry.title ? escapeHtml(entry.text) : '';
+      const urlOnlyHtml =
+        entry.url && !entry.title
+          ? ` <a href="${escapeHtml(entry.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(formatUrlHostname(entry.url) || entry.url)}</a>`
+          : '';
+      const backlinks =
+        refIds.length === 1
+          ? ` <a class="fn-back" href="#${escapeHtml(refIds[0])}" aria-label="Back to reference ${number}">↩</a>`
+          : refIds.length > 1
+          ? ` <span class="fn-back">↩ ${refIds
+              .map(
+                (rid, i) =>
+                  `<a href="#${escapeHtml(rid)}">${backlinkLetter(i)}</a>`
+              )
+              .join(' ')}</span>`
+          : '';
+      return `  <li id="fn-${number}">${titleHtml}${textHtml}${urlOnlyHtml}${backlinks}</li>`;
+    })
+    .join('\n');
+
+  const sectionHtml = `<section id="references" class="footnotes">\n  <h2>References</h2>\n  <ol>\n${items}\n  </ol>\n</section>`;
+  return { bodyHtml: container.innerHTML, sectionHtml };
+}
+
 export function exportToHtmlDocument(
   title: string,
   html: string,
   font: SheetFont,
-  mode: 'full' | 'fragment' = 'full'
+  mode: 'full' | 'fragment' = 'full',
+  footnotes: Record<string, FootnoteEntry> = {}
 ): string {
-  const clean = addHeadingIdsToHtml(sanitizeRichHtml(html));
+  const sanitized = addHeadingIdsToHtml(sanitizeRichHtml(html));
+  const { processedHtml, ordered } = collectOrderedFootnotesFromHtml(sanitized, footnotes);
+  const { bodyHtml, sectionHtml } = renderExportedFootnotesHtml(processedHtml, ordered);
+
+  const combinedFragment = sectionHtml
+    ? `${formatHtmlFragment(bodyHtml)}\n\n${sectionHtml}`
+    : formatHtmlFragment(bodyHtml);
+
   if (mode === 'fragment') {
     const heading = title.trim() ? `<h1>${escapeHtml(title.trim())}</h1>\n` : '';
-    return `${heading}${formatHtmlFragment(clean)}\n`;
+    return `${heading}${combinedFragment}\n`;
   }
 
   const safeTitle = escapeHtml(title.trim() || 'Untitled');
   const { body: fontStack, size: fontSize } = getFontStackCss(font);
-  const prettyBody = formatHtmlFragment(clean)
+  const prettyBody = combinedFragment
     .split('\n')
     .map((line) => `      ${line}`)
     .join('\n');
@@ -263,6 +352,16 @@ export function exportToHtmlDocument(
       table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; }
       th, td { border: 1px solid #e4e4e7; padding: 0.5rem 0.75rem; text-align: left; }
       th { background: #fafafa; font-weight: 600; }
+      sup.fn-ref { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.7em; line-height: 1; margin-left: 1px; }
+      sup.fn-ref a { color: #52525b; text-decoration: none; }
+      sup.fn-ref a:hover { color: #2563eb; text-decoration: underline; }
+      section.footnotes { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid #e4e4e7; font-size: 0.86rem; line-height: 1.6; color: #3f3f46; }
+      section.footnotes h2 { font-size: 1.1rem; margin: 0 0 0.85rem; color: #18181b; }
+      section.footnotes ol { padding-left: 1.35rem; margin: 0; }
+      section.footnotes li { margin-bottom: 0.5rem; }
+      section.footnotes .fn-back { color: #71717a; text-decoration: none; font-size: 0.85em; margin-left: 4px; }
+      section.footnotes .fn-back a { color: #52525b; text-decoration: none; font-style: italic; }
+      section.footnotes .fn-back:hover, section.footnotes .fn-back a:hover { color: #2563eb; text-decoration: underline; }
       @media print {
         body { padding: 0; }
         main { max-width: 100%; }
@@ -298,7 +397,8 @@ export async function exportToPdf(
   title: string,
   html: string,
   font: SheetFont,
-  pageSize: PdfPageSize = 'a4'
+  pageSize: PdfPageSize = 'a4',
+  footnotes: Record<string, FootnoteEntry> = {}
 ): Promise<void> {
   if (document.fonts && document.fonts.ready) {
     await document.fonts.ready;
@@ -313,7 +413,8 @@ export async function exportToPdf(
   // Render width in CSS pixels corresponding to clean editorial measure (~680px)
   const renderWidthPx = 680;
   const { body: fontStack, size: fontSize } = getFontStackCss(font);
-  const cleanHtml = sanitizeRichHtml(html);
+  const { processedHtml: cleanHtml, ordered: orderedFootnotes } =
+    collectOrderedFootnotesFromHtml(sanitizeRichHtml(html), footnotes);
 
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
@@ -400,6 +501,49 @@ export async function exportToPdf(
     .pdf-body table { width: 100%; border-collapse: collapse; margin: 16px 0; }
     .pdf-body th, .pdf-body td { border: 1px solid #e4e4e7; padding: 7px 10px; text-align: left; }
     .pdf-body th { background-color: #fafafa; font-weight: 600; }
+    .pdf-body sup.recto-fn-ref {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 0.68em;
+      font-weight: 500;
+      color: #52525b;
+      vertical-align: super;
+      line-height: 1;
+      margin-left: 1px;
+    }
+    .pdf-refs {
+      margin-top: 34px;
+      padding-top: 18px;
+      border-top: 1px solid #e4e4e7;
+      font-size: 12px;
+      line-height: 1.55;
+      color: #3f3f46;
+    }
+    .pdf-refs h2 {
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      font-size: 15px;
+      font-weight: 600;
+      color: #18181b;
+      margin: 0 0 12px;
+    }
+    .pdf-refs ol {
+      margin: 0;
+      padding-left: 20px;
+      list-style-type: decimal;
+    }
+    .pdf-refs li {
+      margin-bottom: 7px;
+      padding-left: 3px;
+    }
+    .pdf-refs .pdf-ref-title {
+      font-weight: 600;
+      color: #18181b;
+    }
+    .pdf-refs .pdf-ref-url {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 10.5px;
+      color: #52525b;
+      word-break: break-all;
+    }
   `;
   host.appendChild(styleTag);
 
@@ -415,6 +559,40 @@ export async function exportToPdf(
   bodyDiv.className = 'pdf-body';
   bodyDiv.innerHTML = cleanHtml;
   rootDiv.appendChild(bodyDiv);
+
+  if (orderedFootnotes.length > 0) {
+    const refsSection = document.createElement('section');
+    refsSection.className = 'pdf-refs';
+    const heading = document.createElement('h2');
+    heading.textContent = 'References';
+    refsSection.appendChild(heading);
+
+    const ol = document.createElement('ol');
+    for (const { entry } of orderedFootnotes) {
+      const li = document.createElement('li');
+      if (entry.title) {
+        const strong = document.createElement('span');
+        strong.className = 'pdf-ref-title';
+        strong.textContent =
+          entry.text && entry.text !== entry.title ? `${entry.title}. ` : entry.title;
+        li.appendChild(strong);
+      }
+      if (entry.text && entry.text !== entry.title) {
+        li.appendChild(document.createTextNode(entry.text));
+      }
+      if (entry.url) {
+        li.appendChild(document.createTextNode(' '));
+        const urlSpan = document.createElement('span');
+        urlSpan.className = 'pdf-ref-url';
+        urlSpan.textContent = entry.url;
+        li.appendChild(urlSpan);
+      }
+      ol.appendChild(li);
+    }
+    refsSection.appendChild(ol);
+    rootDiv.appendChild(refsSection);
+  }
+
   host.appendChild(rootDiv);
   document.body.appendChild(host);
 

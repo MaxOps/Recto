@@ -51,6 +51,7 @@ export type ScriptId =
   | 'hebrew'
   | 'greek'
   | 'devanagari'
+  | 'tibetan'
   | 'thai'
   | 'bengali'
   | 'tamil'
@@ -74,6 +75,7 @@ export type LanguageGroupId =
   | 'hebrew'
   | 'greek'
   | 'devanagari'
+  | 'tibetan'
   | 'thai'
   | 'bengali'
   | 'tamil'
@@ -172,3 +174,17 @@ export interface DocumentStats {
   readingMinutes: number;
   scriptCount: number;
 }
+
+export interface FootnoteEntry {
+  id: string;
+  title?: string;
+  text: string;
+  url?: string;
+}
+
+export interface OrderedFootnote {
+  number: number;
+  entry: FootnoteEntry;
+  refIds: string[];
+}
+

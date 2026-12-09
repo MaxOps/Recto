@@ -4,7 +4,10 @@ import { ContextMenu, type ContextMenuState } from './components/ContextMenu';
 import { DocumentInspector } from './components/DocumentInspector';
 import { EditorToolbar, type ActiveMarks } from './components/EditorToolbar';
 import { ExportPopover } from './components/ExportPopover';
+import { FootnoteDialog, type FootnoteDialogState } from './components/FootnoteDialog';
+import { FootnoteHoverCard, type HoveredFootnoteState } from './components/FootnoteHoverCard';
 import { MultiSelectionBar } from './components/MultiSelectionBar';
+import { ReferencesSection } from './components/ReferencesSection';
 import { ScrollSpy } from './components/ScrollSpy';
 import { SourcePreview } from './components/SourcePreview';
 import {
@@ -29,8 +32,21 @@ import {
   slugifyFilename,
   triggerFileDownload,
 } from './lib/exporters';
+import {
+  createFootnoteId,
+  createFootnoteMarkerElement,
+  extractMarkdownFootnotes,
+  syncFootnoteMarkers,
+} from './lib/footnotes';
 import { extractHeadingsFromEditor, type HeadingItem } from './lib/headings';
-import { PREVIOUS_SAMPLE_MARKER, SAMPLE_HTML, SAMPLE_TITLE } from './lib/sampleDocument';
+import {
+  PREVIOUS_SAMPLE_MARKER,
+  PREVIOUS_SAMPLE_V2_MARKER,
+  PREVIOUS_SAMPLE_V3_MARKER,
+  SAMPLE_FOOTNOTES,
+  SAMPLE_HTML,
+  SAMPLE_TITLE,
+} from './lib/sampleDocument';
 import {
   looksLikeMarkdown,
   markdownToSafeHtml,
@@ -50,8 +66,10 @@ import type {
   DocumentStyleEntry,
   EncodingInfo,
   EncodingMatchMode,
+  FootnoteEntry,
   HighlightRect,
   LanguageGroupId,
+  OrderedFootnote,
   PdfPageSize,
   SheetFont,
   StyleMatchMode,
@@ -65,8 +83,14 @@ const MAX_HISTORY = 60;
 interface SavedDraft {
   title: string;
   html: string;
+  footnotes: Record<string, FootnoteEntry>;
   sheetFont: SheetFont;
   isDark: boolean;
+}
+
+interface HistoryEntry {
+  html: string;
+  footnotes: Record<string, FootnoteEntry>;
 }
 
 interface ToastState {
@@ -82,13 +106,29 @@ function loadInitialDraft(): SavedDraft {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedDraft>;
       if (typeof parsed.html === 'string') {
-        const isUntouchedOldSample =
+        const isUntouchedV1 =
           parsed.title === SAMPLE_TITLE &&
           parsed.html.includes(PREVIOUS_SAMPLE_MARKER) &&
           parsed.html.includes('02. Working With Multiple Language Encodings');
+        const isUntouchedV2 =
+          parsed.title === SAMPLE_TITLE &&
+          parsed.html.includes(PREVIOUS_SAMPLE_V2_MARKER) &&
+          !parsed.html.includes('data-fn-id');
+        const storedFootnotes =
+          parsed.footnotes && typeof parsed.footnotes === 'object'
+            ? (parsed.footnotes as Record<string, FootnoteEntry>)
+            : {};
+        const isUntouchedV3 =
+          parsed.title === SAMPLE_TITLE &&
+          parsed.html.includes(PREVIOUS_SAMPLE_V3_MARKER) &&
+          parsed.html.includes('data-fn-id="fn-gfm"') &&
+          !parsed.html.includes('lang="bo"') &&
+          Object.keys(storedFootnotes).length === 5;
+        const upgradeSample = isUntouchedV1 || isUntouchedV2 || isUntouchedV3;
         return {
           title: typeof parsed.title === 'string' ? parsed.title : '',
-          html: isUntouchedOldSample ? SAMPLE_HTML : sanitizeRichHtml(parsed.html),
+          html: upgradeSample ? SAMPLE_HTML : sanitizeRichHtml(parsed.html),
+          footnotes: upgradeSample ? { ...SAMPLE_FOOTNOTES } : storedFootnotes,
           sheetFont:
             parsed.sheetFont === 'sans' ||
             parsed.sheetFont === 'mono' ||
@@ -105,6 +145,7 @@ function loadInitialDraft(): SavedDraft {
   return {
     title: SAMPLE_TITLE,
     html: SAMPLE_HTML,
+    footnotes: { ...SAMPLE_FOOTNOTES },
     sheetFont: 'serif',
     isDark: false,
   };
@@ -229,6 +270,10 @@ export default function App() {
 
   const [title, setTitle] = useState(initial.title);
   const [htmlSnapshot, setHtmlSnapshot] = useState(initial.html);
+  const [footnotes, setFootnotes] = useState<Record<string, FootnoteEntry>>(initial.footnotes);
+  const [orderedFootnotes, setOrderedFootnotes] = useState<OrderedFootnote[]>([]);
+  const [hoveredFootnote, setHoveredFootnote] = useState<HoveredFootnoteState | null>(null);
+  const [footnoteDialog, setFootnoteDialog] = useState<FootnoteDialogState | null>(null);
   const [sheetFont, setSheetFont] = useState<SheetFont>(initial.sheetFont);
   const [isDark, setIsDark] = useState(initial.isDark);
   const [viewMode, setViewMode] = useState<ViewMode>('write');
@@ -268,12 +313,15 @@ export default function App() {
   const editorRef = useRef<HTMLDivElement>(null);
   const overlayHostRef = useRef<HTMLDivElement>(null);
   const savedRangeRef = useRef<Range | null>(null);
+  const footnotesRef = useRef<Record<string, FootnoteEntry>>(initial.footnotes);
+  const hoverOpenTimerRef = useRef<number | null>(null);
+  const hoverCloseTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const historyDebounceRef = useRef<number | null>(null);
 
-  // Undo / Redo history stack storing sanitized HTML strings
-  const historyRef = useRef<{ stack: string[]; index: number }>({
-    stack: [initial.html],
+  // Undo / Redo history stack storing sanitized HTML + footnotes dictionary
+  const historyRef = useRef<{ stack: HistoryEntry[]; index: number }>({
+    stack: [{ html: initial.html, footnotes: initial.footnotes }],
     index: 0,
   });
   const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
@@ -299,11 +347,19 @@ export default function App() {
   }, []);
 
   const pushHistory = useCallback(
-    (nextHtml: string) => {
+    (nextHtml: string, nextFootnotes?: Record<string, FootnoteEntry>) => {
+      const fns = nextFootnotes ?? footnotesRef.current;
       const h = historyRef.current;
-      if (h.stack[h.index] === nextHtml) return;
+      const cur = h.stack[h.index];
+      if (
+        cur &&
+        cur.html === nextHtml &&
+        JSON.stringify(cur.footnotes) === JSON.stringify(fns)
+      ) {
+        return;
+      }
       const truncated = h.stack.slice(0, h.index + 1);
-      truncated.push(nextHtml);
+      truncated.push({ html: nextHtml, footnotes: { ...fns } });
       if (truncated.length > MAX_HISTORY) {
         truncated.shift();
       }
@@ -313,17 +369,23 @@ export default function App() {
     [syncHistoryMeta]
   );
 
-  const refreshDocumentMetrics = useCallback(() => {
-    const root = editorRef.current;
-    if (!root) return;
-    const encodings = scanDocumentEncodings(root);
-    const styles = scanDocumentStyles(root);
-    const headings = extractHeadingsFromEditor(root);
-    setDocEncodings(encodings);
-    setDocStyles(styles);
-    setDocHeadings(headings);
-    setStats(computeDocumentStats(root, encodings.length));
-  }, []);
+  const refreshDocumentMetrics = useCallback(
+    (overrideFootnotes?: Record<string, FootnoteEntry>) => {
+      const root = editorRef.current;
+      if (!root) return;
+      const fns = overrideFootnotes ?? footnotesRef.current;
+      const ordered = syncFootnoteMarkers(root, fns);
+      setOrderedFootnotes(ordered);
+      const encodings = scanDocumentEncodings(root);
+      const styles = scanDocumentStyles(root);
+      const headings = extractHeadingsFromEditor(root);
+      setDocEncodings(encodings);
+      setDocStyles(styles);
+      setDocHeadings(headings);
+      setStats(computeDocumentStats(root, encodings.length));
+    },
+    []
+  );
 
   const recomputeHighlights = useCallback(
     (sel: ActiveMultiSelection | null) => {
@@ -342,12 +404,17 @@ export default function App() {
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
 
-  // Persist draft cleanly to localStorage
+  // Keep footnotesRef aligned and persist draft cleanly to localStorage
+  useEffect(() => {
+    footnotesRef.current = footnotes;
+  }, [footnotes]);
+
   useEffect(() => {
     try {
       const payload: SavedDraft = {
         title,
         html: htmlSnapshot,
+        footnotes,
         sheetFont,
         isDark,
       };
@@ -355,7 +422,15 @@ export default function App() {
     } catch {
       // Ignore quota errors
     }
-  }, [title, htmlSnapshot, sheetFont, isDark]);
+  }, [title, htmlSnapshot, footnotes, sheetFont, isDark]);
+
+  // Dismiss hover preview card smoothly on scroll
+  useEffect(() => {
+    if (!hoveredFootnote) return;
+    const hide = () => setHoveredFootnote(null);
+    window.addEventListener('scroll', hide, { passive: true });
+    return () => window.removeEventListener('scroll', hide);
+  }, [hoveredFootnote]);
 
   // Mount initial / view-switched HTML into contentEditable host
   useEffect(() => {
@@ -402,9 +477,17 @@ export default function App() {
   }, [multiSelection, viewMode, recomputeHighlights]);
 
   const commitEditorChange = useCallback(
-    (immediateHistory = true) => {
+    (immediateHistory = true, overrideFootnotes?: Record<string, FootnoteEntry>) => {
       const el = editorRef.current;
       if (!el) return;
+      const fns = overrideFootnotes ?? footnotesRef.current;
+      if (overrideFootnotes) {
+        footnotesRef.current = overrideFootnotes;
+        setFootnotes(overrideFootnotes);
+      }
+      // Renumber inline footnote markers in place before snapshotting HTML
+      const ordered = syncFootnoteMarkers(el, fns);
+      setOrderedFootnotes(ordered);
       const html = el.innerHTML;
       setHtmlSnapshot(html);
       if (immediateHistory) {
@@ -412,31 +495,47 @@ export default function App() {
           window.clearTimeout(historyDebounceRef.current);
           historyDebounceRef.current = null;
         }
-        pushHistory(html);
+        pushHistory(html, fns);
       } else {
         if (historyDebounceRef.current) window.clearTimeout(historyDebounceRef.current);
         historyDebounceRef.current = window.setTimeout(() => {
-          pushHistory(html);
+          pushHistory(html, footnotesRef.current);
         }, 420);
       }
-      refreshDocumentMetrics();
+      const encodings = scanDocumentEncodings(el);
+      const styles = scanDocumentStyles(el);
+      const headings = extractHeadingsFromEditor(el);
+      setDocEncodings(encodings);
+      setDocStyles(styles);
+      setDocHeadings(headings);
+      setStats(computeDocumentStats(el, encodings.length));
     },
-    [pushHistory, refreshDocumentMetrics]
+    [pushHistory]
   );
 
   const applyHtmlProgrammatically = useCallback(
-    (nextHtml: string, recordHistory = true) => {
+    (
+      nextHtml: string,
+      recordHistory = true,
+      nextFootnotes?: Record<string, FootnoteEntry>
+    ) => {
       const clean = sanitizeRichHtml(nextHtml);
+      const fns = nextFootnotes ?? footnotesRef.current;
+      if (nextFootnotes) {
+        footnotesRef.current = nextFootnotes;
+        setFootnotes(nextFootnotes);
+      }
       setHtmlSnapshot(clean);
       setMultiSelection(null);
+      setHoveredFootnote(null);
       if (editorRef.current) {
         editorRef.current.innerHTML = clean;
       }
       if (recordHistory) {
-        pushHistory(clean);
+        pushHistory(clean, fns);
       }
       window.requestAnimationFrame(() => {
-        refreshDocumentMetrics();
+        refreshDocumentMetrics(fns);
       });
     },
     [pushHistory, refreshDocumentMetrics]
@@ -448,12 +547,15 @@ export default function App() {
     h.index -= 1;
     const prev = h.stack[h.index];
     syncHistoryMeta();
-    setHtmlSnapshot(prev);
+    footnotesRef.current = prev.footnotes;
+    setFootnotes(prev.footnotes);
+    setHtmlSnapshot(prev.html);
     setMultiSelection(null);
+    setHoveredFootnote(null);
     if (editorRef.current) {
-      editorRef.current.innerHTML = prev;
+      editorRef.current.innerHTML = prev.html;
     }
-    window.requestAnimationFrame(refreshDocumentMetrics);
+    window.requestAnimationFrame(() => refreshDocumentMetrics(prev.footnotes));
   }, [refreshDocumentMetrics, syncHistoryMeta]);
 
   const handleRedo = useCallback(() => {
@@ -462,12 +564,15 @@ export default function App() {
     h.index += 1;
     const next = h.stack[h.index];
     syncHistoryMeta();
-    setHtmlSnapshot(next);
+    footnotesRef.current = next.footnotes;
+    setFootnotes(next.footnotes);
+    setHtmlSnapshot(next.html);
     setMultiSelection(null);
+    setHoveredFootnote(null);
     if (editorRef.current) {
-      editorRef.current.innerHTML = next;
+      editorRef.current.innerHTML = next.html;
     }
-    window.requestAnimationFrame(refreshDocumentMetrics);
+    window.requestAnimationFrame(() => refreshDocumentMetrics(next.footnotes));
   }, [refreshDocumentMetrics, syncHistoryMeta]);
 
   // Track active formatting marks for the toolbar based on caret position
@@ -706,6 +811,28 @@ export default function App() {
         handleRedo();
         return;
       }
+      if (
+        isMod &&
+        e.shiftKey &&
+        e.key.toLowerCase() === 'f' &&
+        !inPlainInput &&
+        viewMode === 'write'
+      ) {
+        e.preventDefault();
+        const root = editorRef.current;
+        const sel = window.getSelection();
+        let anchorLabel: string | undefined;
+        if (root && sel && sel.rangeCount > 0) {
+          const r = sel.getRangeAt(0);
+          if (root.contains(r.commonAncestorContainer)) {
+            savedRangeRef.current = r.cloneRange();
+            const txt = r.toString().trim();
+            if (txt) anchorLabel = txt.length > 34 ? `${txt.slice(0, 34)}…` : txt;
+          }
+        }
+        setFootnoteDialog({ mode: 'create', anchorLabel });
+        return;
+      }
 
       if (!multiSelection || viewMode !== 'write') return;
 
@@ -891,15 +1018,21 @@ export default function App() {
             'Markdown syntax detected in pasted text.',
             'Format Markdown',
             () => {
-              const converted = markdownToSafeHtml(plainData);
+              const { cleanedMarkdown, footnotes: parsedFns } =
+                extractMarkdownFootnotes(plainData);
+              const converted = markdownToSafeHtml(cleanedMarkdown);
+              const mergedFns =
+                Object.keys(parsedFns).length > 0
+                  ? { ...footnotesRef.current, ...parsedFns }
+                  : footnotesRef.current;
               // If the editor was previously empty, replace cleanly; otherwise append converted over prev
               const prevText = new DOMParser()
                 .parseFromString(prevHtml, 'text/html')
                 .body.textContent?.trim();
               if (!prevText) {
-                applyHtmlProgrammatically(converted, true);
+                applyHtmlProgrammatically(converted, true, mergedFns);
               } else {
-                applyHtmlProgrammatically(`${prevHtml}${converted}`, true);
+                applyHtmlProgrammatically(`${prevHtml}${converted}`, true, mergedFns);
               }
               setToast(null);
             },
@@ -927,10 +1060,25 @@ export default function App() {
           if (item.types.includes('text/plain')) {
             const blob = await item.getType('text/plain');
             const text = await blob.text();
+            const prevHtml = editorRef.current?.innerHTML || '';
             insertSanitizedHtml(plainTextToHtml(text));
             if (looksLikeMarkdown(text)) {
               showToast('Markdown syntax detected.', 'Format Markdown', () => {
-                applyHtmlProgrammatically(markdownToSafeHtml(text), true);
+                const { cleanedMarkdown, footnotes: parsedFns } =
+                  extractMarkdownFootnotes(text);
+                const converted = markdownToSafeHtml(cleanedMarkdown);
+                const mergedFns =
+                  Object.keys(parsedFns).length > 0
+                    ? { ...footnotesRef.current, ...parsedFns }
+                    : footnotesRef.current;
+                const prevText = new DOMParser()
+                  .parseFromString(prevHtml, 'text/html')
+                  .body.textContent?.trim();
+                if (!prevText) {
+                  applyHtmlProgrammatically(converted, true, mergedFns);
+                } else {
+                  applyHtmlProgrammatically(`${prevHtml}${converted}`, true, mergedFns);
+                }
                 setToast(null);
               });
             }
@@ -1167,11 +1315,12 @@ export default function App() {
   const handleClearDoc = useCallback(() => {
     const prevTitle = title;
     const prevHtml = htmlSnapshot;
+    const prevFns = { ...footnotesRef.current };
     setTitle('');
-    applyHtmlProgrammatically('', true);
+    applyHtmlProgrammatically('', true, {});
     showToast('Page cleared', 'Undo', () => {
       setTitle(prevTitle);
-      applyHtmlProgrammatically(prevHtml, true);
+      applyHtmlProgrammatically(prevHtml, true, prevFns);
       setToast(null);
     });
   }, [title, htmlSnapshot, applyHtmlProgrammatically, showToast]);
@@ -1179,15 +1328,231 @@ export default function App() {
   const handleLoadSample = useCallback(() => {
     const prevTitle = title;
     const prevHtml = htmlSnapshot;
+    const prevFns = { ...footnotesRef.current };
     setViewMode('write');
     setTitle(SAMPLE_TITLE);
-    applyHtmlProgrammatically(SAMPLE_HTML, true);
+    applyHtmlProgrammatically(SAMPLE_HTML, true, { ...SAMPLE_FOOTNOTES });
     showToast('Loaded multilingual sample', 'Undo', () => {
       setTitle(prevTitle);
-      applyHtmlProgrammatically(prevHtml, true);
+      applyHtmlProgrammatically(prevHtml, true, prevFns);
       setToast(null);
     });
   }, [title, htmlSnapshot, applyHtmlProgrammatically, showToast]);
+
+  // Footnote actions (insert, reuse, edit, remove single marker, delete reference, jump & flash)
+  const flashElement = useCallback((el: HTMLElement) => {
+    el.classList.remove('recto-heading-flash');
+    void el.offsetWidth;
+    el.classList.add('recto-heading-flash');
+  }, []);
+
+  const openInsertFootnoteDialog = useCallback((useSavedRange = false) => {
+    const root = editorRef.current;
+    let anchorLabel: string | undefined;
+    if (useSavedRange && savedRangeRef.current && root?.contains(savedRangeRef.current.commonAncestorContainer)) {
+      const txt = savedRangeRef.current.toString().trim();
+      if (txt) anchorLabel = txt.length > 34 ? `${txt.slice(0, 34)}…` : txt;
+    } else if (root) {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0) {
+        const r = sel.getRangeAt(0);
+        if (root.contains(r.commonAncestorContainer)) {
+          savedRangeRef.current = r.cloneRange();
+          const txt = r.toString().trim();
+          if (txt) anchorLabel = txt.length > 34 ? `${txt.slice(0, 34)}…` : txt;
+        }
+      }
+    }
+    setHoveredFootnote(null);
+    setFootnoteDialog({ mode: 'create', anchorLabel });
+  }, []);
+
+  const insertFootnoteMarkerAtCaret = useCallback(
+    (fnId: string, nextFootnotes?: Record<string, FootnoteEntry>) => {
+      const root = editorRef.current;
+      if (!root) return;
+      const marker = createFootnoteMarkerElement(fnId, orderedFootnotes.length + 1);
+      root.focus();
+
+      const sel = window.getSelection();
+      let placed = false;
+
+      if (savedRangeRef.current && root.contains(savedRangeRef.current.commonAncestorContainer)) {
+        const range = savedRangeRef.current.cloneRange();
+        // Insert immediately AFTER any selected phrase rather than overwriting the prose!
+        range.collapse(false);
+        range.insertNode(marker);
+        const after = document.createRange();
+        after.setStartAfter(marker);
+        after.collapse(true);
+        sel?.removeAllRanges();
+        sel?.addRange(after);
+        placed = true;
+      } else if (sel && sel.rangeCount > 0 && root.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+        const range = sel.getRangeAt(0).cloneRange();
+        range.collapse(false);
+        range.insertNode(marker);
+        const after = document.createRange();
+        after.setStartAfter(marker);
+        after.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(after);
+        placed = true;
+      }
+
+      if (!placed) {
+        const lastBlock = root.querySelector('p:last-of-type, li:last-of-type') || root;
+        lastBlock.appendChild(marker);
+      }
+
+      savedRangeRef.current = null;
+      commitEditorChange(true, nextFootnotes);
+      flashElement(marker);
+    },
+    [orderedFootnotes.length, commitEditorChange, flashElement]
+  );
+
+  const handleSaveNewFootnote = useCallback(
+    (data: { title?: string; text: string; url?: string }) => {
+      const id = createFootnoteId();
+      const nextFns: Record<string, FootnoteEntry> = {
+        ...footnotesRef.current,
+        [id]: { id, ...data },
+      };
+      insertFootnoteMarkerAtCaret(id, nextFns);
+      showToast('Footnote added');
+    },
+    [insertFootnoteMarkerAtCaret, showToast]
+  );
+
+  const handleReuseFootnote = useCallback(
+    (id: string) => {
+      insertFootnoteMarkerAtCaret(id);
+      const found = orderedFootnotes.find((f) => f.entry.id === id);
+      showToast(found ? `Cited [${found.number}]` : 'Citation added');
+    },
+    [insertFootnoteMarkerAtCaret, orderedFootnotes, showToast]
+  );
+
+  const handleEditFootnoteOpen = useCallback((id: string) => {
+    const entry = footnotesRef.current[id] || { id, text: '' };
+    setHoveredFootnote(null);
+    setFootnoteDialog({ mode: 'edit', editingEntry: entry });
+  }, []);
+
+  const handleSaveEditFootnote = useCallback(
+    (id: string, data: { title?: string; text: string; url?: string }) => {
+      const nextFns: Record<string, FootnoteEntry> = {
+        ...footnotesRef.current,
+        [id]: { id, ...data },
+      };
+      commitEditorChange(true, nextFns);
+      showToast('Footnote updated');
+    },
+    [commitEditorChange, showToast]
+  );
+
+  const handleRemoveSingleMarker = useCallback(
+    (markerEl: HTMLElement) => {
+      if (!markerEl.isConnected) return;
+      markerEl.parentNode?.removeChild(markerEl);
+      setHoveredFootnote(null);
+      commitEditorChange(true);
+      showToast('Citation removed', 'Undo', handleUndo);
+    },
+    [commitEditorChange, showToast, handleUndo]
+  );
+
+  const handleDeleteFootnote = useCallback(
+    (id: string) => {
+      const root = editorRef.current;
+      if (root) {
+        root.querySelectorAll(`sup[data-fn-id="${CSS.escape(id)}"]`).forEach((el) => {
+          el.parentNode?.removeChild(el);
+        });
+      }
+      const nextFns = { ...footnotesRef.current };
+      delete nextFns[id];
+      setHoveredFootnote(null);
+      commitEditorChange(true, nextFns);
+      showToast('Footnote deleted', 'Undo', handleUndo);
+    },
+    [commitEditorChange, showToast, handleUndo]
+  );
+
+  const handleJumpToReference = useCallback(
+    (num: number) => {
+      setHoveredFootnote(null);
+      const target = document.getElementById(`fn-${num}`);
+      if (!target) return;
+      const top = window.scrollY + target.getBoundingClientRect().top - 110;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      try {
+        window.history.replaceState(null, '', `#fn-${num}`);
+      } catch {
+        // Ignore inside restricted frames
+      }
+      flashElement(target);
+    },
+    [flashElement]
+  );
+
+  const handleJumpToMarker = useCallback(
+    (refId: string) => {
+      const target = document.getElementById(refId);
+      if (!target) return;
+      const top = window.scrollY + target.getBoundingClientRect().top - window.innerHeight * 0.36;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      try {
+        window.history.replaceState(null, '', `#${refId}`);
+      } catch {
+        // Ignore inside restricted frames
+      }
+      flashElement(target);
+    },
+    [flashElement]
+  );
+
+  const scheduleHoverOpen = useCallback(
+    (markerEl: HTMLElement) => {
+      if (hoverCloseTimerRef.current) {
+        window.clearTimeout(hoverCloseTimerRef.current);
+        hoverCloseTimerRef.current = null;
+      }
+      if (hoverOpenTimerRef.current) window.clearTimeout(hoverOpenTimerRef.current);
+      const fnId = markerEl.getAttribute('data-fn-id');
+      if (!fnId) return;
+      hoverOpenTimerRef.current = window.setTimeout(() => {
+        if (!markerEl.isConnected) return;
+        const found = orderedFootnotes.find((f) => f.entry.id === fnId);
+        if (!found) return;
+        setHoveredFootnote({
+          footnote: found,
+          anchorRect: markerEl.getBoundingClientRect(),
+          markerEl,
+        });
+      }, 100);
+    },
+    [orderedFootnotes]
+  );
+
+  const scheduleHoverClose = useCallback(() => {
+    if (hoverOpenTimerRef.current) {
+      window.clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current) window.clearTimeout(hoverCloseTimerRef.current);
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      setHoveredFootnote(null);
+    }, 200);
+  }, []);
+
+  const cancelHoverClose = useCallback(() => {
+    if (hoverCloseTimerRef.current) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  }, []);
 
   // File drag-and-drop import (.md, .html, .txt)
   const handleDropFile = useCallback(
@@ -1210,16 +1575,17 @@ export default function App() {
       const text = await file.text();
       const baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
       if (name.endsWith('.md') || name.endsWith('.markdown')) {
+        const { cleanedMarkdown, footnotes: parsedFns } = extractMarkdownFootnotes(text);
         setTitle(baseTitle);
-        applyHtmlProgrammatically(markdownToSafeHtml(text), true);
+        applyHtmlProgrammatically(markdownToSafeHtml(cleanedMarkdown), true, parsedFns);
       } else if (name.endsWith('.html') || name.endsWith('.htm')) {
         const parsed = new DOMParser().parseFromString(text, 'text/html');
         const docTitle = parsed.title?.trim() || baseTitle;
         setTitle(docTitle);
-        applyHtmlProgrammatically(parsed.body.innerHTML || text, true);
+        applyHtmlProgrammatically(parsed.body.innerHTML || text, true, {});
       } else {
         setTitle(baseTitle);
-        applyHtmlProgrammatically(plainTextToHtml(text), true);
+        applyHtmlProgrammatically(plainTextToHtml(text), true, {});
       }
       setViewMode('write');
       showToast(`Imported ${file.name}`);
@@ -1227,51 +1593,65 @@ export default function App() {
     [applyHtmlProgrammatically, showToast]
   );
 
+  // Include References section at the bottom of the Grokipedia Scroll Spy when footnotes exist
+  const scrollSpyHeadings = useMemo<HeadingItem[]>(() => {
+    if (orderedFootnotes.length === 0) return docHeadings;
+    return [
+      ...docHeadings,
+      {
+        id: 'references',
+        text: 'References',
+        level: 2,
+        parentId: null,
+      },
+    ];
+  }, [docHeadings, orderedFootnotes.length]);
+
   // Derived export strings
   const filenameBase = useMemo(() => slugifyFilename(title), [title]);
   const markdownOutput = useMemo(
-    () => exportToMarkdown(title, htmlSnapshot, includeTitleInMd),
-    [title, htmlSnapshot, includeTitleInMd]
+    () => exportToMarkdown(title, htmlSnapshot, includeTitleInMd, footnotes),
+    [title, htmlSnapshot, includeTitleInMd, footnotes]
   );
   const htmlOutput = useMemo(
-    () => exportToHtmlDocument(title, htmlSnapshot, sheetFont, htmlPreviewMode),
-    [title, htmlSnapshot, sheetFont, htmlPreviewMode]
+    () => exportToHtmlDocument(title, htmlSnapshot, sheetFont, htmlPreviewMode, footnotes),
+    [title, htmlSnapshot, sheetFont, htmlPreviewMode, footnotes]
   );
 
   const handleDownloadMarkdown = useCallback(() => {
-    const md = exportToMarkdown(title, htmlSnapshot, includeTitleInMd);
+    const md = exportToMarkdown(title, htmlSnapshot, includeTitleInMd, footnotes);
     triggerFileDownload(md, `${filenameBase}.md`, 'text/markdown;charset=utf-8');
     showToast(`Exported ${filenameBase}.md`);
-  }, [title, htmlSnapshot, includeTitleInMd, filenameBase, showToast]);
+  }, [title, htmlSnapshot, includeTitleInMd, footnotes, filenameBase, showToast]);
 
   const handleCopyMarkdown = useCallback(async () => {
-    const md = exportToMarkdown(title, htmlSnapshot, includeTitleInMd);
+    const md = exportToMarkdown(title, htmlSnapshot, includeTitleInMd, footnotes);
     await writeClipboard(md);
     showToast('Markdown copied to clipboard');
-  }, [title, htmlSnapshot, includeTitleInMd, showToast]);
+  }, [title, htmlSnapshot, includeTitleInMd, footnotes, showToast]);
 
   const handleDownloadHtml = useCallback(
     (mode: 'full' | 'fragment') => {
-      const out = exportToHtmlDocument(title, htmlSnapshot, sheetFont, mode);
+      const out = exportToHtmlDocument(title, htmlSnapshot, sheetFont, mode, footnotes);
       triggerFileDownload(out, `${filenameBase}.html`, 'text/html;charset=utf-8');
       showToast(`Exported ${filenameBase}.html`);
     },
-    [title, htmlSnapshot, sheetFont, filenameBase, showToast]
+    [title, htmlSnapshot, sheetFont, footnotes, filenameBase, showToast]
   );
 
   const handleCopyHtml = useCallback(
     async (mode: 'full' | 'fragment') => {
-      const out = exportToHtmlDocument(title, htmlSnapshot, sheetFont, mode);
+      const out = exportToHtmlDocument(title, htmlSnapshot, sheetFont, mode, footnotes);
       await writeClipboard(out);
       showToast('HTML copied to clipboard');
     },
-    [title, htmlSnapshot, sheetFont, showToast]
+    [title, htmlSnapshot, sheetFont, footnotes, showToast]
   );
 
   const handleDownloadPdf = useCallback(async () => {
     setIsExportingPdf(true);
     try {
-      await exportToPdf(title, htmlSnapshot, sheetFont, pdfPageSize);
+      await exportToPdf(title, htmlSnapshot, sheetFont, pdfPageSize, footnotes);
       setExportOpen(false);
       showToast(`Exported ${filenameBase}.pdf`);
     } catch {
@@ -1279,7 +1659,7 @@ export default function App() {
     } finally {
       setIsExportingPdf(false);
     }
-  }, [title, htmlSnapshot, sheetFont, pdfPageSize, filenameBase, showToast]);
+  }, [title, htmlSnapshot, sheetFont, pdfPageSize, footnotes, filenameBase, showToast]);
 
   const handlePrintPdf = useCallback(() => {
     if (viewMode !== 'write') {
@@ -1412,7 +1792,7 @@ export default function App() {
       <main className="mx-auto max-w-[1380px] px-4 pb-28 pt-7 sm:px-6 sm:pt-9">
         {viewMode === 'write' ? (
           <div className="xl:grid xl:grid-cols-[216px_minmax(0,820px)_216px] xl:justify-center xl:gap-10">
-            <ScrollSpy title={title} headings={docHeadings} />
+            <ScrollSpy title={title} headings={scrollSpyHeadings} />
 
             <div className="min-w-0">
               <EditorToolbar
@@ -1430,6 +1810,7 @@ export default function App() {
               onApplyColor={handleApplyColor}
               onApplyHighlight={handleApplyHighlight}
               onClearFormatting={handleClearFormatting}
+              onInsertFootnote={() => openInsertFootnoteDialog(false)}
               onSheetFontChange={setSheetFont}
               onPasteClick={() => void handleToolbarPaste()}
               onClearDoc={handleClearDoc}
@@ -1512,7 +1893,56 @@ export default function App() {
                   }
                 }}
                 onKeyUp={updateActiveMarks}
-                onClick={updateActiveMarks}
+                onKeyDown={(e) => {
+                  const target = e.target as HTMLElement | null;
+                  const sup = target?.closest?.('sup[data-fn-id]') as HTMLElement | null;
+                  if (sup && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    const fnId = sup.getAttribute('data-fn-id');
+                    const found = orderedFootnotes.find((f) => f.entry.id === fnId);
+                    if (found) handleJumpToReference(found.number);
+                  }
+                }}
+                onMouseOver={(e) => {
+                  const sup = (e.target as HTMLElement | null)?.closest?.(
+                    'sup[data-fn-id]'
+                  ) as HTMLElement | null;
+                  if (sup) scheduleHoverOpen(sup);
+                }}
+                onMouseOut={(e) => {
+                  const sup = (e.target as HTMLElement | null)?.closest?.(
+                    'sup[data-fn-id]'
+                  ) as HTMLElement | null;
+                  if (sup) {
+                    const related = e.relatedTarget as Node | null;
+                    if (!related || !sup.contains(related)) {
+                      scheduleHoverClose();
+                    }
+                  }
+                }}
+                onClick={(e) => {
+                  const sup = (e.target as HTMLElement | null)?.closest?.(
+                    'sup[data-fn-id]'
+                  ) as HTMLElement | null;
+                  if (sup) {
+                    e.preventDefault();
+                    const fnId = sup.getAttribute('data-fn-id');
+                    const found = orderedFootnotes.find((f) => f.entry.id === fnId);
+                    if (found) handleJumpToReference(found.number);
+                    return;
+                  }
+                  updateActiveMarks();
+                }}
+                onDoubleClick={(e) => {
+                  const sup = (e.target as HTMLElement | null)?.closest?.(
+                    'sup[data-fn-id]'
+                  ) as HTMLElement | null;
+                  if (sup) {
+                    e.preventDefault();
+                    const fnId = sup.getAttribute('data-fn-id');
+                    if (fnId) handleEditFootnoteOpen(fnId);
+                  }
+                }}
                 className={`recto-editor relative z-10 min-h-[48vh] text-zinc-800 dark:text-zinc-200 ${
                   sheetFont === 'serif'
                     ? 'font-sheet-serif'
@@ -1520,6 +1950,16 @@ export default function App() {
                     ? 'font-sheet-sans'
                     : 'font-sheet-mono'
                 }`}
+              />
+
+              {/* Grokipedia-style References / Footnotes bibliography */}
+              <ReferencesSection
+                footnotes={orderedFootnotes}
+                onJumpToMarker={handleJumpToMarker}
+                onEdit={handleEditFootnoteOpen}
+                onCiteAgain={handleReuseFootnote}
+                onDelete={handleDeleteFootnote}
+                onAddNew={() => openInsertFootnoteDialog(false)}
               />
             </article>
 
@@ -1556,6 +1996,24 @@ export default function App() {
                 >
                   {docStyles.length} {docStyles.length === 1 ? 'style' : 'styles'}
                 </button>
+                {orderedFootnotes.length > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const el = document.getElementById('references');
+                        if (!el) return;
+                        const top = window.scrollY + el.getBoundingClientRect().top - 104;
+                        window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+                      }}
+                      className="tabular-nums underline decoration-zinc-300 underline-offset-3 transition-colors hover:text-zinc-900 hover:decoration-zinc-500 dark:decoration-zinc-700 dark:hover:text-zinc-100"
+                    >
+                      {orderedFootnotes.length}{' '}
+                      {orderedFootnotes.length === 1 ? 'footnote' : 'footnotes'}
+                    </button>
+                  </>
+                )}
               </div>
               <p className="text-zinc-400 dark:text-zinc-500">
                 Select text and right-click to match by style or encoding
@@ -1625,6 +2083,32 @@ export default function App() {
           onCut={() => void handleContextCut()}
           onPaste={() => void handleToolbarPaste()}
           onClearSelectionFormatting={handleClearFormatting}
+          onAddFootnote={() => openInsertFootnoteDialog(true)}
+        />
+      )}
+
+      {/* Grokipedia-style Inline Footnote Hover Preview Card */}
+      {hoveredFootnote && viewMode === 'write' && !contextMenu && !footnoteDialog && (
+        <FootnoteHoverCard
+          hovered={hoveredFootnote}
+          onMouseEnter={cancelHoverClose}
+          onMouseLeave={scheduleHoverClose}
+          onJumpToReference={handleJumpToReference}
+          onEdit={handleEditFootnoteOpen}
+          onRemoveMarker={handleRemoveSingleMarker}
+        />
+      )}
+
+      {/* Footnote Composer / Editor Modal */}
+      {footnoteDialog && (
+        <FootnoteDialog
+          dialog={footnoteDialog}
+          existingFootnotes={orderedFootnotes}
+          onClose={() => setFootnoteDialog(null)}
+          onSaveNew={handleSaveNewFootnote}
+          onReuseExisting={handleReuseFootnote}
+          onSaveEdit={handleSaveEditFootnote}
+          onDelete={handleDeleteFootnote}
         />
       )}
 

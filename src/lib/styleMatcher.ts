@@ -300,7 +300,9 @@ function collectTextNodes(root: HTMLElement): Text[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
   let cur = walker.nextNode();
   while (cur) {
-    if (cur.textContent && cur.textContent.length > 0) {
+    const insideFootnote =
+      cur.parentElement && Boolean(cur.parentElement.closest('sup[data-fn-id]'));
+    if (!insideFootnote && cur.textContent && cur.textContent.length > 0) {
       nodes.push(cur as Text);
     }
     cur = walker.nextNode();

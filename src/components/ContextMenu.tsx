@@ -8,6 +8,7 @@ import {
   Italic,
   Paintbrush,
   Scissors,
+  Superscript,
   Trash2,
   Bold,
   X,
@@ -55,6 +56,7 @@ interface ContextMenuProps {
   onCut: () => void;
   onPaste: () => void;
   onClearSelectionFormatting: () => void;
+  onAddFootnote: () => void;
 }
 
 export function ContextMenu({
@@ -70,6 +72,7 @@ export function ContextMenu({
   onCut,
   onPaste,
   onClearSelectionFormatting,
+  onAddFootnote,
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
@@ -500,6 +503,19 @@ export function ContextMenu({
         <ClipboardPaste className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
         <span className="flex-1">Paste</span>
         <span className="font-mono text-[11px] text-zinc-400">⌘V</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onAddFootnote();
+          onClose();
+        }}
+        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-800 transition-colors hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
+      >
+        <Superscript className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+        <span className="flex-1">Add footnote…</span>
+        <span className="font-mono text-[11px] text-zinc-400">⌘⇧F</span>
       </button>
       {menu.selectedText && (
         <button

@@ -13,6 +13,7 @@ import {
   Redo2,
   Strikethrough,
   Sun,
+  Superscript,
   Trash2,
   Underline,
   Undo2,
@@ -62,6 +63,7 @@ interface EditorToolbarProps {
   onApplyColor: (color: string | null) => void;
   onApplyHighlight: (color: string | null) => void;
   onClearFormatting: () => void;
+  onInsertFootnote: () => void;
   onSheetFontChange: (font: SheetFont) => void;
   onPasteClick: () => void;
   onClearDoc: () => void;
@@ -83,6 +85,7 @@ export function EditorToolbar({
   onApplyColor,
   onApplyHighlight,
   onClearFormatting,
+  onInsertFootnote,
   onSheetFontChange,
   onPasteClick,
   onClearDoc,
@@ -375,6 +378,16 @@ export function EditorToolbar({
           className={iconBtn(activeMarks.blockTag === 'blockquote')}
         >
           <Quote className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onInsertFootnote}
+          title="Insert footnote (⌘⇧F)"
+          aria-label="Insert footnote"
+          className={iconBtn(false)}
+        >
+          <Superscript className="h-3.5 w-3.5" />
         </button>
         <button
           type="button"

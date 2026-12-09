@@ -44,6 +44,7 @@ const LANGUAGE_META: Record<LanguageGroupId, LanguageMeta> = {
   hebrew: { label: 'Hebrew', encodingHint: 'UTF-8 · ISO-8859-8 (RTL)', isRtl: true },
   greek: { label: 'Greek', encodingHint: 'UTF-8 · ISO-8859-7' },
   devanagari: { label: 'Devanagari', encodingHint: 'UTF-8 · ISCII' },
+  tibetan: { label: 'Tibetan', encodingHint: 'UTF-8 · U+0F00–0FFF' },
   thai: { label: 'Thai', encodingHint: 'UTF-8 · TIS-620 / Windows-874' },
   bengali: { label: 'Bengali', encodingHint: 'UTF-8 · ISCII' },
   tamil: { label: 'Tamil', encodingHint: 'UTF-8 · TSCII / UTF-8' },
@@ -69,6 +70,7 @@ const SCRIPT_LABELS: Record<ScriptId, string> = {
   hebrew: 'Hebrew',
   greek: 'Greek',
   devanagari: 'Devanagari',
+  tibetan: 'Tibetan',
   thai: 'Thai',
   bengali: 'Bengali',
   tamil: 'Tamil',
@@ -182,6 +184,10 @@ export function classifyCodePoint(cp: number): ScriptId {
   // Thai
   if (cp >= 0x0e00 && cp <= 0x0e7f) {
     return 'thai';
+  }
+  // Tibetan (consonants, subjoined stacks, vowel signs, tsheg, and shad)
+  if (cp >= 0x0f00 && cp <= 0x0fff) {
+    return 'tibetan';
   }
   // Georgian
   if ((cp >= 0x10a0 && cp <= 0x10ff) || (cp >= 0x1c90 && cp <= 0x1cbf)) {
@@ -312,8 +318,10 @@ function flattenBlockChars(block: HTMLElement, root: HTMLElement): FlatChar[] {
   let cur = walker.nextNode();
   while (cur) {
     const t = cur as Text;
+    const insideFootnote =
+      t.parentElement && Boolean(t.parentElement.closest('sup[data-fn-id]'));
     // Only include text nodes whose nearest block is THIS block (avoid double-counting nested lists/quotes)
-    if (getNearestBlock(t, root) === block) {
+    if (!insideFootnote && getNearestBlock(t, root) === block) {
       const langAttr = getAncestorLang(t, root);
       const data = t.data;
       let i = 0;

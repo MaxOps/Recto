@@ -42,7 +42,21 @@ const ALLOWED_TAGS = [
   'font',
 ];
 
-const ALLOWED_ATTR = ['href', 'title', 'style', 'lang', 'dir', 'color', 'face', 'size', 'colspan', 'rowspan'];
+const ALLOWED_ATTR = [
+  'href',
+  'title',
+  'style',
+  'lang',
+  'dir',
+  'color',
+  'face',
+  'size',
+  'colspan',
+  'rowspan',
+  'data-fn-id',
+  'class',
+  'contenteditable',
+];
 
 const ALLOWED_CSS_PROPS = new Set([
   'color',
@@ -66,6 +80,17 @@ function ensurePurifyHooks() {
 
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     if (!(node instanceof HTMLElement)) return;
+
+    // Strictly restrict footnote marker attributes to <sup data-fn-id="fn-...">
+    const fnId = node.getAttribute('data-fn-id');
+    if (node.tagName === 'SUP' && fnId && /^fn-[a-z0-9_-]{1,40}$/i.test(fnId)) {
+      node.setAttribute('class', 'recto-fn-ref');
+      node.setAttribute('contenteditable', 'false');
+    } else {
+      node.removeAttribute('data-fn-id');
+      node.removeAttribute('class');
+      node.removeAttribute('contenteditable');
+    }
 
     // Enforce safe href schemes only
     if (node.tagName === 'A') {
