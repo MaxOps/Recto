@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Moon, Sun } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, type ContextMenuState } from './components/ContextMenu';
 import { DocumentInspector } from './components/DocumentInspector';
@@ -1698,7 +1698,7 @@ export default function App() {
       className="min-h-screen bg-[#F6F6F4] text-zinc-900 transition-colors duration-150 dark:bg-[#111113] dark:text-zinc-100"
     >
       {/* Clean 3-Zone Top Bar */}
-      <header className="no-print sticky top-0 z-30 border-b border-zinc-200/80 bg-[#F6F6F4]/90 backdrop-blur-md dark:border-zinc-800/80 dark:bg-[#111113]/90">
+      <header className="no-print border-b border-zinc-200/80 bg-[#F6F6F4]/90 backdrop-blur-md dark:border-zinc-800/80 dark:bg-[#111113]/90">
         <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-8 px-6">
           {/* Zone 1: Single text element wordmark */}
           <button
@@ -1752,38 +1752,50 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: Single primary action */}
-          <div className="relative shrink-0">
+          {/* Zone 3: Theme and primary export action */}
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              data-export-trigger="true"
-              aria-haspopup="dialog"
-              aria-expanded={exportOpen}
-              onClick={() => setExportOpen((o) => !o)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[13px] font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500"
+              onClick={() => setIsDark((d) => !d)}
+              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
             >
-              <span>Export</span>
-              <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform duration-150 ${
-                  exportOpen ? 'rotate-180' : ''
-                }`}
-              />
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
-            <ExportPopover
-              open={exportOpen}
-              isExportingPdf={isExportingPdf}
-              pdfPageSize={pdfPageSize}
-              filenameBase={filenameBase}
-              onClose={() => setExportOpen(false)}
-              onPdfPageSizeChange={setPdfPageSize}
-              onDownloadMarkdown={handleDownloadMarkdown}
-              onCopyMarkdown={() => void handleCopyMarkdown()}
-              onDownloadHtml={handleDownloadHtml}
-              onCopyHtml={(m) => void handleCopyHtml(m)}
-              onDownloadPdf={() => void handleDownloadPdf()}
-              onPrintPdf={handlePrintPdf}
-            />
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                data-export-trigger="true"
+                aria-haspopup="dialog"
+                aria-expanded={exportOpen}
+                onClick={() => setExportOpen((o) => !o)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[13px] font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500"
+              >
+                <span>Export</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                    exportOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              <ExportPopover
+                open={exportOpen}
+                isExportingPdf={isExportingPdf}
+                pdfPageSize={pdfPageSize}
+                filenameBase={filenameBase}
+                onClose={() => setExportOpen(false)}
+                onPdfPageSizeChange={setPdfPageSize}
+                onDownloadMarkdown={handleDownloadMarkdown}
+                onCopyMarkdown={() => void handleCopyMarkdown()}
+                onDownloadHtml={handleDownloadHtml}
+                onCopyHtml={(m) => void handleCopyHtml(m)}
+                onDownloadPdf={() => void handleDownloadPdf()}
+                onPrintPdf={handlePrintPdf}
+              />
+            </div>
           </div>
         </div>
       </header>
@@ -1800,7 +1812,6 @@ export default function App() {
               canRedo={historyMeta.canRedo}
               activeMarks={activeMarks}
               sheetFont={sheetFont}
-              isDark={isDark}
               isEmpty={isEmpty}
               onUndo={handleUndo}
               onRedo={handleRedo}
@@ -1814,7 +1825,6 @@ export default function App() {
               onSheetFontChange={setSheetFont}
               onPasteClick={() => void handleToolbarPaste()}
               onClearDoc={handleClearDoc}
-              onToggleTheme={() => setIsDark((d) => !d)}
             />
 
             {/* Archival Paper Sheet */}

@@ -7,12 +7,10 @@ import {
   Italic,
   List,
   ListOrdered,
-  Moon,
   Palette,
   Quote,
   Redo2,
   Strikethrough,
-  Sun,
   Superscript,
   Trash2,
   Underline,
@@ -53,7 +51,6 @@ interface EditorToolbarProps {
   canRedo: boolean;
   activeMarks: ActiveMarks;
   sheetFont: SheetFont;
-  isDark: boolean;
   isEmpty: boolean;
   onUndo: () => void;
   onRedo: () => void;
@@ -67,7 +64,6 @@ interface EditorToolbarProps {
   onSheetFontChange: (font: SheetFont) => void;
   onPasteClick: () => void;
   onClearDoc: () => void;
-  onToggleTheme: () => void;
 }
 
 export function EditorToolbar({
@@ -75,7 +71,6 @@ export function EditorToolbar({
   canRedo,
   activeMarks,
   sheetFont,
-  isDark,
   isEmpty,
   onUndo,
   onRedo,
@@ -89,13 +84,13 @@ export function EditorToolbar({
   onSheetFontChange,
   onPasteClick,
   onClearDoc,
-  onToggleTheme,
 }: EditorToolbarProps) {
   const [openMenu, setOpenMenu] = useState<'color' | 'highlight' | null>(null);
   const [popoverCoords, setPopoverCoords] = useState<{ left: number; top: number }>({
     left: 0,
     top: 0,
   });
+  const [isAtTop, setIsAtTop] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
 
   const togglePopover = (
@@ -132,6 +127,21 @@ export function EditorToolbar({
     };
   }, [openMenu]);
 
+  useEffect(() => {
+    const updateShadow = () => {
+      const toolbarTop = toolbarRef.current?.getBoundingClientRect().top;
+      setIsAtTop(window.scrollY > 0 && toolbarTop !== undefined && toolbarTop <= 12);
+    };
+
+    updateShadow();
+    window.addEventListener('scroll', updateShadow, { passive: true });
+    window.addEventListener('resize', updateShadow);
+    return () => {
+      window.removeEventListener('scroll', updateShadow);
+      window.removeEventListener('resize', updateShadow);
+    };
+  }, []);
+
   const iconBtn = (active = false) =>
     `flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
       active
@@ -144,7 +154,11 @@ export function EditorToolbar({
       ref={toolbarRef}
       role="toolbar"
       aria-label="Formatting toolbar"
-      className="no-print mx-auto mb-4 flex max-w-[840px] items-center justify-between gap-2 overflow-x-auto rounded-xl border border-zinc-200/90 bg-white px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-900"
+      className={`no-print sticky top-3 z-30 mx-auto mb-4 flex max-w-[840px] items-center justify-between gap-2 overflow-x-auto rounded-xl border border-zinc-200/90 px-2.5 py-1.5 backdrop-blur-md transition-[box-shadow,background-color,border-color] duration-200 ease-out ${
+        isAtTop
+          ? 'bg-white/95 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.18)] dark:border-zinc-800 dark:bg-zinc-900/95 dark:shadow-[0_10px_28px_-12px_rgba(0,0,0,0.55)]'
+          : 'bg-white dark:border-zinc-800 dark:bg-zinc-900 shadow-none'
+      }`}
     >
       <div className="flex items-center gap-0.5 shrink-0">
         {/* History */}
@@ -401,7 +415,7 @@ export function EditorToolbar({
         </button>
       </div>
 
-      {/* Right utilities: Typeface switcher, Paste, Clear, Theme */}
+      {/* Right utilities: Typeface switcher, Paste, Clear */}
       <div className="flex items-center gap-1.5 shrink-0">
         <div
           role="group"
@@ -428,10 +442,10 @@ export function EditorToolbar({
           type="button"
           onClick={onPasteClick}
           title="Paste from clipboard"
+          aria-label="Paste"
           className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-zinc-600 whitespace-nowrap shrink-0 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
         >
           <ClipboardPaste className="h-3.5 w-3.5" />
-          <span className="hidden md:inline">Paste</span>
         </button>
 
         <button
@@ -445,15 +459,6 @@ export function EditorToolbar({
           <Trash2 className="h-3.5 w-3.5" />
         </button>
 
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          className={iconBtn(false)}
-        >
-          {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-        </button>
       </div>
     </div>
   );
