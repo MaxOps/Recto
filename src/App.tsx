@@ -27,6 +27,7 @@ import {
   findMatchesByLanguageGroup,
   scanDocumentEncodings,
 } from './lib/encodingMatcher';
+import { convertToWylieFormat, containsTibetan } from './lib/ewts';
 import {
   computeDocumentStats,
   exportToHtmlDocument,
@@ -1320,6 +1321,45 @@ export default function App() {
     commitEditorChange(true);
   }, [commitEditorChange]);
 
+  const handleContextConvertToWylie = useCallback(() => {
+    if (!restoreSavedRange()) return;
+    const range = savedRangeRef.current!;
+    const txt = range.toString();
+    if (!txt) return;
+    
+    // Check if text contains Tibetan characters
+    if (!containsTibetan(txt)) {
+      showToast('No Tibetan text found in selection');
+      return;
+    }
+    
+    const wylieText = convertToWylieFormat(txt);
+    
+    // Insert the Wylie conversion after the selected text
+    const root = editorRef.current;
+    if (!root) return;
+    
+    range.deleteContents();
+    const template = document.createElement('template');
+    template.innerHTML = sanitizeRichHtml(wylieText.replace(/\n/g, '<br>'));
+    const frag = template.content;
+    const lastNode = frag.lastChild;
+    range.insertNode(frag);
+    
+    if (lastNode) {
+      const after = document.createRange();
+      after.setStartAfter(lastNode);
+      after.collapse(true);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(after);
+    }
+    
+    savedRangeRef.current = null;
+    commitEditorChange(true);
+    showToast('Converted to Wylie');
+  }, [commitEditorChange, showToast]);
+
   // Inline formatting commands (smartly apply to multi-selection if active!)
   const handleToggleMark = useCallback(
     (mark: 'bold' | 'italic' | 'underline' | 'strikethrough' | 'code') => {
@@ -2572,6 +2612,7 @@ export default function App() {
           onPaste={() => void handleToolbarPaste()}
           onClearSelectionFormatting={handleClearFormatting}
           onAddFootnote={() => openInsertFootnoteDialog(true)}
+          onConvertToWylie={handleContextConvertToWylie}
         />
       )}
 

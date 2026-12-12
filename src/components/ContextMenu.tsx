@@ -12,6 +12,7 @@ import {
   Trash2,
   Bold,
   X,
+  Languages,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
@@ -24,6 +25,7 @@ import type {
   StyleSignature,
 } from '../types';
 import type { BatchFormatAction } from '../lib/batchEdit';
+import { containsTibetan } from '../lib/ewts';
 
 export interface ContextMenuState {
   x: number;
@@ -58,6 +60,7 @@ interface ContextMenuProps {
   onPaste: () => void;
   onClearSelectionFormatting: () => void;
   onAddFootnote: () => void;
+  onConvertToWylie: () => void;
 }
 
 export function ContextMenu({
@@ -75,6 +78,7 @@ export function ContextMenu({
   onPaste,
   onClearSelectionFormatting,
   onAddFootnote,
+  onConvertToWylie,
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
@@ -525,6 +529,21 @@ export function ContextMenu({
             <span className="flex-1">Add footnote…</span>
             <span className="font-mono text-[11px] text-zinc-400">⌘⇧F</span>
           </button>
+          {/* Convert Tibetan to Wylie */}
+          {menu.selectedText && (menu.encodingInfo?.languageGroup === 'tibetan' || containsTibetan(menu.selectedText)) && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onConvertToWylie();
+                onClose();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-teal-700 transition-colors hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950/40"
+            >
+              <Languages className="h-3.5 w-3.5 shrink-0" />
+              <span className="flex-1">Convert to Wylie (EWTS)</span>
+            </button>
+          )}
           {menu.selectedText && (
             <button
               type="button"
